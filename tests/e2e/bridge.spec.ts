@@ -21,6 +21,7 @@ import {
   pairIn,
   pngSize,
   previewSheets,
+  toast,
   pxa,
   startMcp,
   test as harness,
@@ -471,4 +472,86 @@ test('VARI-05 Misturar… devolve o pedido do dev e volta a página ao original'
   expect(text).toContain('o azul do A com borda do B')
   await expect.poll(() => saveBg(page)).toBe(ORIGINAL_BG)
   await expect(items(page).first().locator('.pxa-item-variants-line')).toHaveText('Variantes: 1 rodada · última: misturar')
+})
+
+
+// ── Mandar pro Claude, scanner e indicador da Ponte (feature mcp-enviar-claude) ─────────────
+
+const sendButton = (page: Page, n: number) => pxa(page).getByRole('button', { name: `Mandar a anotação ${n} pro Claude`, exact: true })
+const scans = (page: Page) => pxa(page).locator('.pxa-scan .pxa-box:visible')
+const conx = (page: Page) => pxa(page).locator('header .pxa-conx')
+
+test('VARV-01/ENVI-03 sem Ponte: editor sem Variantes; Copiar pedido copia o pedido do item e o das abertas', async ({ context, page, toggle }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+  await page.goto(`${BASE}/index.html`)
+  await toggle(page)
+  await page.locator('#save').click()
+  await expect(editor(page)).toBeVisible()
+  await expect(pxa(page).getByRole('group', { name: 'Variantes' })).toHaveCount(0) // VARV-01
+  await editor(page).fill('botão desalinhado')
+  await editor(page).press('Enter')
+  await expect(items(page)).toHaveCount(1)
+  await annotate(page, '#card', 'card sem respiro')
+  await expect(items(page)).toHaveCount(2)
+  await expect(conx(page)).toBeHidden() // CONX-01: sem pareamento, sem indicador
+
+  await sendButton(page, 2).click()
+  await expect(toast(page)).toHaveText('Pedido copiado — cole no Claude Code')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`Pega no PxA a anotação #2 de ${BASE} e resolve.`)
+
+  await pxa(page).getByRole('button', { name: 'Mandar abertas', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`Pega no PxA as anotações abertas de ${BASE} (#1, #2) e resolve uma por uma.`)
+})
+
+test('ENVI-04/ENVI-05/SCAN-01 modo Canal: o cliente MCP recebe notifications/claude/channel e o scanner aparece no elemento', async ({ context, sw, page, toggle, server }) => {
+  const received: Array<{ method: string; params?: Record<string, any> }> = []
+  server.mcp.fallbackNotificationHandler = async (n) => void received.push(n as never)
+  expect(server.mcp.getServerCapabilities()?.experimental?.['claude/channel']).toEqual({})
+
+  const { options, annotation } = await pairedWithOne({ context, sw, page, toggle, server })
+  await options.getByRole('radio', { name: 'Canal do Claude Code' }).check()
+  await expect.poll(() => sw.evaluate(async () => (await (globalThis as any).chrome.storage.local.get('pxa:profile'))['pxa:profile']?.sendMode)).toBe('channel')
+  await page.bringToFront()
+
+  await sendButton(page, 1).click()
+  await expect(toast(page)).toHaveText('Enviado ao Claude. Se nada acontecer, abra a sessão com o canal do PxA ou use Copiar pedido.')
+  await expect.poll(() => received.length).toBe(1)
+  expect(received[0]!.method).toBe('notifications/claude/channel')
+  expect(received[0]!.params!.meta).toEqual({ origin: BASE, ids: annotation.id })
+  expect(received[0]!.params!.content).toContain(`Pega no PxA a anotação #1 de ${BASE} e resolve.`)
+  expect(received[0]!.params!.content).toContain('botão desalinhado')
+
+  // SCAN-01: moldura sobre o elemento e selo no item do Painel.
+  await expect(scans(page)).toHaveCount(1)
+  await expect(pxa(page).locator('.pxa-scan-badge:visible')).toContainText('Claude trabalhando…')
+  await expect(items(page).first().locator('.pxa-item-working')).toContainText('Claude trabalhando…')
+  const save = (await page.locator('#save').boundingBox())!
+  const frame = (await scans(page).first().boundingBox())!
+  expect(Math.round(frame.x)).toBe(Math.round(save.x - 2))
+  expect(Math.round(frame.width)).toBe(Math.round(save.width + 4))
+})
+
+test('SCAN-01/SCAN-02 get_annotation liga o scanner; resolve_annotation desliga', async ({ context, sw, page, toggle, server }) => {
+  const { annotation } = await pairedWithOne({ context, sw, page, toggle, server })
+  await expect(scans(page)).toHaveCount(0)
+  expect((await callTool(server.mcp, 'get_annotation', { id: annotation.id })).isError).toBeFalsy()
+  await expect(scans(page)).toHaveCount(1)
+  await expect(items(page).first().locator('.pxa-item-working')).toBeVisible()
+
+  expect((await callTool(server.mcp, 'resolve_annotation', { id: annotation.id, summary: 'alinhei' })).isError).toBeFalsy()
+  await expect(scans(page)).toHaveCount(0)
+  await expect(items(page).first().locator('.pxa-item-working')).toHaveCount(0)
+})
+
+test('CONX-01 indicador no cabeçalho: Conectado ao Claude; servidor parado vira Reconectando; clicar abre Configurações', async ({ context, sw, page, toggle, server }) => {
+  await pairedWithOne({ context, sw, page, toggle, server })
+  await expect(conx(page)).toBeVisible()
+  await expect(conx(page)).toHaveAttribute('aria-label', 'Conectado ao Claude')
+  await expect(conx(page)).toHaveAttribute('data-tone', 'ok')
+
+  await server.stop()
+  await expect(conx(page)).toHaveAttribute('aria-label', 'Reconectando ao Claude…')
+  await expect(conx(page)).toHaveAttribute('data-tone', 'wait')
+  await conx(page).click()
+  await expect(pxa(page).locator('.pxa-settings')).toBeVisible()
 })
