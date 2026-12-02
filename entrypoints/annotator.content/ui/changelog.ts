@@ -1,6 +1,6 @@
 import changelogText from '@/CHANGELOG.md?raw'
 import { formatDate, hasNews, inlineParts, parseChangelog, type ChangelogEntry } from '@/lib/changelog'
-import { createProfileStorage, type ProfileStorage } from '../profile-storage'
+import { createProfileStorage, type ProfileStorage } from '@/lib/profile-storage'
 import { captureKeys, el } from './dom'
 import { makeDraggable } from './draggable'
 import type { UiHost } from './host'

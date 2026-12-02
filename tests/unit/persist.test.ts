@@ -6,9 +6,9 @@ import { annotation, draft } from './fixtures/annotations'
 let n = 0
 const uuid = () => `id-${++n}`
 
-function setup(initial?: Parameters<typeof createStore>[2]) {
+function setup(initial?: Parameters<typeof createStore>[2], now?: () => Date) {
   const batches: PersistBatch[] = []
-  const store = createStore(undefined, uuid, initial)
+  const store = createStore(now, uuid, initial)
   const backend = { write: vi.fn(async (b: PersistBatch) => { batches.push(b) }) }
   syncStore(store, backend)
   return { store, batches, backend }
@@ -37,6 +37,19 @@ describe('persistência (PERS-01)', () => {
     expect(batches[1]!.put.map((x) => x.id)).toEqual([b.id])
     expect(batches[1]!.put[0]!.note).toBe('nova nota')
     expect(a.id).not.toBe(b.id)
+  })
+
+  test('RESO-05 resolution sobrevive à persistência', async () => {
+    const { store, batches } = setup(undefined, () => new Date('2026-12-02T10:00:00Z'))
+    const a = store.add(draft())
+    await settle()
+    store.resolve(a.id, 'feito')
+    await settle()
+    const saved = batches.at(-1)!.put
+    expect(saved.map((x) => x.id)).toEqual([a.id])
+    expect(saved[0]!.resolution).toEqual({ summary: 'feito', at: '2026-12-02T10:00:00.000Z' })
+    const reloaded = createStore(undefined, uuid, { items: saved, meta: { nextNumber: 2, dirty: true } })
+    expect(reloaded.get(a.id)!.resolution?.summary).toBe('feito')
   })
 
   test('excluir e limpar viram del; exportar grava só o meta', async () => {

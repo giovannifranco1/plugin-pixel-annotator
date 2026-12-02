@@ -12,6 +12,8 @@ export interface CaptureDeps {
   defaultStyle(tag: string): Record<string, string>
   probe?: typeof probeComponent
   capture?: CaptureTab
+  /** Perfil de Captura (CAPT-01); padrão: tudo ligado. */
+  settings?: { shot: boolean; css: boolean }
 }
 
 /**
@@ -25,9 +27,10 @@ export async function captureContext(el: Element, note: string, deps: CaptureDep
   const r = el.getBoundingClientRect()
   const scroll = { x: window.scrollX, y: window.scrollY }
   const { html, truncated } = truncateHtml(el.outerHTML)
-  const css = filterCss(readStyle(getComputedStyle(el)), deps.defaultStyle(el.localName))
+  const { shot: wantShot = true, css: wantCss = true } = deps.settings ?? {}
+  const css = wantCss ? filterCss(readStyle(getComputedStyle(el)), deps.defaultStyle(el.localName)) : []
   const componentP = (deps.probe ?? probeComponent)(el).catch(() => null)
-  const { shot, partial } = await shootElement(el, deps.ui, deps.capture)
+  const { shot, partial } = wantShot ? await shootElement(el, deps.ui, deps.capture) : { shot: null, partial: false }
   return {
     note,
     url: href,

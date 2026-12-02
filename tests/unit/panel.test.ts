@@ -16,7 +16,7 @@ beforeEach(() => {
     onFocus: vi.fn<PanelActions['onFocus']>(), onEdit: vi.fn<PanelActions['onEdit']>(), onDelete: vi.fn<PanelActions['onDelete']>(),
     onExportZip: vi.fn<PanelActions['onExportZip']>(), onCopyMarkdown: vi.fn<PanelActions['onCopyMarkdown']>(), onClearAll: vi.fn<PanelActions['onClearAll']>(),
     onPresent: vi.fn<PanelActions['onPresent']>(), onImport: vi.fn<PanelActions['onImport']>(), onDraw: vi.fn<PanelActions['onDraw']>(),
-    onChangelog: vi.fn<PanelActions['onChangelog']>(),
+    onChangelog: vi.fn<PanelActions['onChangelog']>(), onReopen: vi.fn<PanelActions['onReopen']>(), onOptions: vi.fn<PanelActions['onOptions']>(),
   }
   panel = createPanel(ui, store, actions)
   panel.show()
@@ -100,7 +100,7 @@ describe('panel', () => {
     expect(ui.root.querySelector('button[aria-label="Ações da anotação 1"]')!.getAttribute('aria-expanded')).toBe('false')
     expect(ui.root.querySelector('button[aria-label="Ações da anotação 2"]')!.getAttribute('aria-expanded')).toBe('true')
     menuBtn().click()
-    expect($$('.pxa-menu .pxa-menu-item').map((b) => b.textContent)).toEqual(['Apresentar', 'Importar .zip', 'Exportar .zip', 'Changelog'])
+    expect($$('.pxa-menu .pxa-menu-item').map((b) => b.textContent)).toEqual(['Apresentar', 'Importar .zip', 'Exportar .zip', 'Changelog', 'Configurações'])
   })
 
   test('EXPO-01 exportar .zip fica no menu de ações do cabeçalho; rodapé só com limpar e copiar', () => {
@@ -268,7 +268,7 @@ describe('panel', () => {
     store.add(draft())
     menuBtn().click()
     expect(menuBtn().getAttribute('aria-expanded')).toBe('true')
-    expect($$('.pxa-menu .pxa-menu-item').map((b) => b.textContent)).toEqual(['Apresentar', 'Importar .zip', 'Exportar .zip', 'Changelog'])
+    expect($$('.pxa-menu .pxa-menu-item').map((b) => b.textContent)).toEqual(['Apresentar', 'Importar .zip', 'Exportar .zip', 'Changelog', 'Configurações'])
     const items = $$('.pxa-menu .pxa-menu-item')
     expect(ui.root.activeElement).toBe(items[0])
     const key = (k: string) => ui.root.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, composed: true }))
@@ -276,7 +276,7 @@ describe('panel', () => {
     expect(ui.root.activeElement).toBe(items[1])
     key('ArrowUp')
     key('ArrowUp') // dá a volta
-    expect(ui.root.activeElement).toBe(items[3])
+    expect(ui.root.activeElement).toBe(items[4])
     key('Escape')
     expect($('.pxa-menu')!.hidden).toBe(true)
     expect(menuBtn().getAttribute('aria-expanded')).toBe('false')
@@ -331,11 +331,11 @@ describe('panel', () => {
     ui2.host.remove()
   })
 
-  test('NOVI-01 "Changelog" é o último item do menu de ações, depois de uma linha, e chama onChangelog', () => {
+  test('NOVI-01 "Changelog" vem depois de uma linha, antes só de Configurações, e chama onChangelog', () => {
     const item = menuItem('Changelog')
     const children = $$('.pxa-menu > *')
-    expect(children.at(-1)).toBe(item)
-    expect(children.at(-2)!.classList.contains('pxa-menu-sep')).toBe(true)
+    expect(children.at(-2)).toBe(item)
+    expect(children.at(-3)!.classList.contains('pxa-menu-sep')).toBe(true)
     expect(item.disabled).toBe(false) // vale mesmo sem anotações
     item.click()
     expect(actions.onChangelog).toHaveBeenCalledTimes(1)
@@ -352,5 +352,46 @@ describe('panel', () => {
     expect(menuBtn().classList.contains('pxa-news')).toBe(false)
     expect(menuBtn().title).toBe('Ações')
     expect(menuItem('Changelog').querySelector('.pxa-news-dot')).toBeNull()
+  })
+
+  test('RESO-02 item Resolvido aparece riscado com o resumo e o Marcador esmaecido', () => {
+    const a = store.add(draft({ note: 'botão desalinhado' }))
+    store.add(draft({ note: 'aberta' }))
+    store.resolve(a.id, 'alinhei o <b>botão</b>')
+    const [resolved, open] = $$('li.pxa-item')
+    expect(resolved!.classList.contains('pxa-item--resolved')).toBe(true)
+    expect(open!.classList.contains('pxa-item--resolved')).toBe(false)
+    const summary = resolved!.querySelector('.pxa-item-resolution')!
+    expect(summary.textContent).toBe('alinhei o <b>botão</b>') // texto, nunca HTML
+    expect(summary.querySelector('svg[shape-rendering="crispEdges"]')).not.toBeNull() // check pixel, sem emoji
+    expect(summary.querySelector('b')).toBeNull()
+    expect(open!.querySelector('.pxa-item-resolution')).toBeNull()
+    store.reopen(a.id)
+    expect($$('li.pxa-item')[0]!.classList.contains('pxa-item--resolved')).toBe(false)
+    expect($$('li.pxa-item')[0]!.querySelector('.pxa-item-resolution')).toBeNull()
+  })
+
+  test('RESO-03 Reabrir no ⋮ só aparece em Resolvida e reabre', () => {
+    const a = store.add(draft())
+    itemMenu(1, 'Editar')
+    expect($$('.pxa-menu .pxa-menu-item').map((b) => b.textContent)).toEqual(['Editar', 'Desenhar no print', 'Excluir'])
+    panel.closeMenu()
+    store.resolve(a.id, 'feito')
+    itemMenu(1, 'Editar')
+    expect($$('.pxa-menu .pxa-menu-item').map((b) => b.textContent)).toEqual(['Editar', 'Desenhar no print', 'Reabrir', 'Excluir'])
+    itemMenu(1, 'Reabrir').click()
+    expect(actions.onReopen).toHaveBeenCalledWith(a.id)
+    expect($('.pxa-menu')!.hidden).toBe(true)
+  })
+
+  test('CONF-01 item Configurações no menu de ações pede pxa:open-options', () => {
+    const item = menuItem('Configurações')
+    const children = $$('.pxa-menu > *')
+    expect(children.at(-1)).toBe(item)
+    expect(children.at(-2)!.textContent).toBe('Changelog')
+    expect(item.disabled).toBe(false) // vale mesmo sem anotações
+    item.click()
+    expect(actions.onOptions).toHaveBeenCalledTimes(1)
+    expect($('.pxa-menu')!.hidden).toBe(true)
   })
 })

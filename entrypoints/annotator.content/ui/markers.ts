@@ -4,6 +4,11 @@ import type { AnnotationStore } from '@/lib/store'
 import { resolveAnnotation } from '@/lib/resolve'
 import { CATEGORY_COLOR, categoryOf } from '@/lib/viewport'
 
+/** Marcador de anotação Resolvida fica esmaecido (RESO-02). */
+const RESOLVED_OPACITY = 0.45
+/** Categoria diferente da tela atual (MARC-02). */
+const OTHER_CATEGORY_OPACITY = 0.35
+
 /** Intervalo para tentar de novo achar pelo seletor um elemento que sumiu (evita varrer o DOM a cada frame). */
 const MISS_RETRY_MS = 500
 
@@ -48,8 +53,9 @@ export function createMarkers(ui: UiHost, store: AnnotationStore) {
         continue
       }
       const r = target.getBoundingClientRect()
-      const opacity = a.viewport.category === current ? '1' : '0.35' // MARC-02
-      plan.push([m, `${r.left},${r.top},${opacity}`])
+      // MARC-02 e RESO-02: o mais esmaecido vence.
+      const opacity = Math.min(a.viewport.category === current ? 1 : OTHER_CATEGORY_OPACITY, a.resolution ? RESOLVED_OPACITY : 1)
+      plan.push([m, `${r.left},${r.top},${opacity},${a.resolution ? 1 : 0}`])
     }
     for (const [id, m] of markers) {
       if (!seen.has(id)) {
@@ -66,8 +72,9 @@ export function createMarkers(ui: UiHost, store: AnnotationStore) {
           m.node.style.display = 'none'
           continue
         }
-        const [left, top, opacity] = key.split(',')
+        const [left, top, opacity, resolved] = key.split(',')
         Object.assign(m.node.style, { display: 'block', left: `${left}px`, top: `${top}px`, opacity })
+        m.node.classList.toggle('pxa-marker--resolved', resolved === '1')
       }
     }
   }

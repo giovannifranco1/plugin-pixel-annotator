@@ -48,10 +48,22 @@ function componentLines(a: Annotation): string[] {
   return lines
 }
 
-function printLine(a: Annotation): string {
+/**
+ * Como a linha do print aparece: `file` aponta para `shots/NN.png` do .zip; `attached` é a resposta
+ * MCP, com o print como imagem ao lado (LER-02); `too-big` quando nem reduzido o print coube.
+ */
+export type PrintMode = 'file' | 'attached' | 'too-big'
+export interface SectionOptions {
+  print?: PrintMode
+}
+
+function printLine(a: Annotation, mode: PrintMode): string {
   if (!a.shot) return '- **Print:** indisponível'
+  if (mode === 'too-big') return '- **Print:** não enviado (grande demais)'
+  const partial = a.shotPartial ? ' (print parcial)' : ''
+  if (mode === 'attached') return `- **Print:** imagem anexada${partial}${a.drawing ? ' (com desenho)' : ''}`
   const drawn = a.drawing ? ` (com desenho; original em ${inlineCode(originalShotName(a.number))})` : ''
-  return `- **Print:** ![#${a.number}](${shotName(a.number)})${a.shotPartial ? ' (print parcial)' : ''}${drawn}`
+  return `- **Print:** ![#${a.number}](${shotName(a.number)})${partial}${drawn}`
 }
 
 function errorLine(e: PageError): string {
@@ -67,7 +79,15 @@ function errorLines(a: Annotation): string[] {
 }
 
 
-function section(a: Annotation): string {
+/** Linha "Resolvida" (RESO-04); `blank` acrescenta a linha em branco que separa do próximo bloco. */
+function resolvedLine(a: Annotation, blank = false): string[] {
+  if (!a.resolution) return []
+  const day = a.resolution.at.slice(0, 10)
+  return [`**Resolvida** (${day}): ${a.resolution.summary}`, ...(blank ? [''] : [])]
+}
+
+/** Bloco de uma anotação no feedback.md; também é o texto do `get_annotation` (LER-02). */
+export function section(a: Annotation, opts: SectionOptions = {}): string {
   const v = a.viewport
   const css = compactCss(a.css).map(([p, val]) => `${p}: ${val};`).join('\n')
   const htmlTitle = a.outerHtmlTruncated
@@ -76,11 +96,12 @@ function section(a: Annotation): string {
   return [
     `## #${a.number} · ${CATEGORY_ICON[v.category]} ${v.category} · ${v.width}px (${inlineCode(v.breakpoint)}) · ${inlineCode(a.path)}`,
     '',
+    ...resolvedLine(a, true),
     ...(a.importedFrom ? [`- **Importada de:** ${inlineCode(hostOf(a.importedFrom.origin))} (#${a.importedFrom.number})`] : []),
     ...componentLines(a),
     `- **Seletor:** ${inlineCode(a.selector)}`,
     `- **Viewport:** ${v.width}×${v.height} · DPR ${v.dpr} · ${v.orientation}`,
-    printLine(a),
+    printLine(a, opts.print ?? 'file'),
     '',
     '**Nota:**',
     '',
@@ -112,7 +133,7 @@ export function renderMarkdown(annotations: readonly Annotation[], meta: Markdow
     '',
     '',
   ].join('\n')
-  return header + annotations.map(section).join('\n\n') + '\n'
+  return header + annotations.map((a) => section(a)).join('\n\n') + '\n'
 }
 
 /**
@@ -132,6 +153,7 @@ export function renderCompactMarkdown(annotations: readonly Annotation[], meta: 
     where.push(inlineCode(a.selector))
     if (a.errors?.length) where.push(errorCountLabel(a.errors.length))
     lines.push(`- **#${a.number}** ${a.note.split('\n').join('\n  ')}`, `  ${where.join(' · ')}`)
+    for (const l of resolvedLine(a)) lines.push(`  ${l.split('\n').join('\n  ')}`)
   }
   return lines.join('\n') + '\n'
 }

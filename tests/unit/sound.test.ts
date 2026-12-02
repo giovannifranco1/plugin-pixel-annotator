@@ -50,4 +50,15 @@ describe('som', () => {
     ctx.createOscillator = () => { throw new Error('quebrado') }
     expect(() => createSound(() => ctx as never).play('blip')).not.toThrow()
   })
+
+  test('RESO-02 quest: 4 notas curtas ascendentes no mesmo volume', () => {
+    const { ctx, oscs, gains } = fakeAudio()
+    createSound(() => ctx as never).play('quest')
+    expect(SOUNDS.quest).toHaveLength(4)
+    const freqs = SOUNDS.quest.map((n) => n.freq)
+    expect(freqs).toEqual([...freqs].sort((x, y) => x - y))
+    expect(new Set(freqs).size).toBe(4)
+    expect(oscs).toHaveLength(4)
+    expect(Math.max(...gains)).toBe(VOLUME)
+  })
 })

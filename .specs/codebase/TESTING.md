@@ -2,11 +2,12 @@
 
 | Comando | O que roda |
 |---|---|
-| `npm test` | Unit (Vitest + happy-dom): 47 arquivos, 355 testes |
-| `npm run test:e2e` | `wxt build --mode e2e` + Playwright no Chromium: 50 testes |
+| `npm test` | Unit (Vitest + happy-dom; `tests/unit/mcp/` em ambiente node): 60 arquivos, 550 testes |
+| `npm run test:e2e` | `wxt build --mode e2e` + `build:mcp` + Playwright no Chromium: 63 testes |
 | `npm run compile` | `tsc --noEmit` (inclui os testes) |
 | `npm run screenshots` | Regera os prints do README (`media/`) com a página `demo.html`; não é teste |
-| `npm run check:manifest` | Builds de produção: MV3, só `activeTab` + `scripting` + `storage` (Q-01, só para o Perfil), sem host permissions nem content scripts (PLAT-01) |
+| `npm run check:manifest` | Builds de produção: MV3, só `activeTab` + `scripting` + `storage` (Q-01), sem host permissions nem content scripts (PLAT-01), CSP sem `upgrade-insecure-requests`, Chrome ≥ 116, `options_ui` em aba |
+| `npm run build:mcp` | Build do Servidor PxA (`packages/pxa-mcp/dist/index.mjs`) |
 
 **Gate full** (antes de commit): `npm run compile && npm test && npm run build && npm run build:firefox && npm run check:manifest && npm run test:e2e`. Com vários worktrees rodando ao mesmo tempo, cada um usa a sua porta: `PXA_E2E_PORT=5176 npm run test:e2e`.
 
@@ -25,6 +26,7 @@
 - **Perfil (storage):** unit com `fakeBrowser.storage.local` (`fakeBrowser.reset()` no `beforeEach`) ou `createProfileStorage(undefined)` (memória). No E2E cada teste abre um perfil de navegador novo, então o Perfil começa zerado.
 - **Outra origem no E2E:** `context.route('http://x.test/**', …)` serve páginas de teste (inclusive com header CSP). Limitação: **anotar** nessas páginas falha na captura desde o M1 (ver CONCERNS); use-as para o que não depende da captura.
 - **Timers da Diversão:** `vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })` e espere a fila do storage com `await storage.load()` em vez de contar microtasks.
+- **Ponte MCP:** o servidor é testado em `tests/unit/mcp/` (`// @vitest-environment node`), com WebSocket real em porta livre e `PXA_CONFIG_DIR` num `mkdtemp`. As ferramentas são testadas pelo `Client` + `StdioClientTransport` do SDK contra o `dist/index.mjs`. O cliente do background usa um WebSocket falso e fake timers (backoff, keepalive, limite do `wake`). No E2E (`bridge.spec.ts`), o harness traz `freePort`, `startMcp`, `pair` e `openOptions`: sobe o servidor real, pareia pela página de Configurações e chama as ferramentas.
 
 ## Parallel-safe
 

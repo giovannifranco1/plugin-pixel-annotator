@@ -60,6 +60,15 @@ function isManifestAnnotation(v: unknown): v is ManifestAnnotation {
   )
 }
 
+/** `resolution` é opcional (RESO-04): valor inválido descarta só o campo, não a anotação. */
+function dropInvalidResolution(a: Record<string, unknown>): Record<string, unknown> {
+  if (!('resolution' in a)) return a
+  const r = a.resolution
+  if (isObj(r) && isStr(r.summary) && isStr(r.at)) return a
+  const { resolution: _dropped, ...rest } = a
+  return rest
+}
+
 /** Valida o `pxa.json` (IMPO-02) com mensagens que o dev entende. */
 export function parseManifest(text: string): ParsedManifest {
   const invalid: ParsedManifest = { ok: false, error: 'pxa.json inválido.' }
@@ -74,5 +83,6 @@ export function parseManifest(text: string): ParsedManifest {
     return isNum(data.schemaVersion) ? { ok: false, error: `pxa.json com versão ${data.schemaVersion} desconhecida.` } : invalid
   }
   if (!isStr(data.origin) || !Array.isArray(data.annotations) || !data.annotations.every(isManifestAnnotation)) return invalid
-  return { ok: true, manifest: data as unknown as PxaManifest }
+  const annotations = (data.annotations as Array<Record<string, unknown>>).map(dropInvalidResolution)
+  return { ok: true, manifest: { ...data, annotations } as unknown as PxaManifest }
 }

@@ -1,3 +1,5 @@
+import { DEFAULT_PORT, isRecord, isValidPort, normalizeOrigin } from '@/lib/bridge-protocol'
+
 /** Chave do Perfil em `storage.local`: é do dev, não do site. */
 export const PROFILE_KEY = 'pxa:profile'
 
@@ -14,13 +16,30 @@ export interface Profile {
   sound: boolean
   /** Última versão cujo Changelog o dev viu (NOVI-08..10). Ausente: instalação nova. */
   lastSeenVersion?: string
+  /** Porta do servidor MCP local (CONE-01). */
+  bridgePort: number
+  /** O que o Claude pode fazer nas abas (CONF-03). */
+  claude: { highlight: boolean; resolve: boolean }
+  /** Origens liberadas para a ponte, normalizadas; vazio = todas (SITE-01). */
+  sites: string[]
+  /** O que a captura guarda por anotação (CAPT-01/02). */
+  capture: { shot: boolean; css: boolean; errors: boolean; errorWindowMs: ErrorWindowMs }
 }
+
+export const ERROR_WINDOWS = [30_000, 60_000, 300_000] as const
+export type ErrorWindowMs = (typeof ERROR_WINDOWS)[number]
 
 export function defaultProfile(): Profile {
-  return { version: 1, theme: 'padrao', sound: false }
+  return {
+    version: 1,
+    theme: 'padrao',
+    sound: false,
+    bridgePort: DEFAULT_PORT,
+    claude: { highlight: true, resolve: true },
+    sites: [],
+    capture: { shot: true, css: true, errors: true, errorWindowMs: 60_000 },
+  }
 }
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /**
  * Perfil corrompido ou de versão antiga: cada campo inválido volta ao padrão, o resto fica.
@@ -32,5 +51,25 @@ export function normalizeProfile(raw: unknown): Profile {
   if (THEME_IDS.includes(raw.theme as ThemeId)) p.theme = raw.theme as ThemeId
   if (typeof raw.sound === 'boolean') p.sound = raw.sound
   if (typeof raw.lastSeenVersion === 'string' && VERSION.test(raw.lastSeenVersion)) p.lastSeenVersion = raw.lastSeenVersion // NOVI-13
+  if (isValidPort(raw.bridgePort)) p.bridgePort = raw.bridgePort
+  if (isRecord(raw.claude)) {
+    if (typeof raw.claude.highlight === 'boolean') p.claude.highlight = raw.claude.highlight
+    if (typeof raw.claude.resolve === 'boolean') p.claude.resolve = raw.claude.resolve
+  }
+  if (Array.isArray(raw.sites)) {
+    const seen = new Set<string>()
+    for (const site of raw.sites) {
+      const origin = typeof site === 'string' ? normalizeOrigin(site) : null
+      if (origin) seen.add(origin)
+    }
+    p.sites = [...seen]
+  }
+  if (isRecord(raw.capture)) {
+    const c = raw.capture
+    if (typeof c.shot === 'boolean') p.capture.shot = c.shot
+    if (typeof c.css === 'boolean') p.capture.css = c.css
+    if (typeof c.errors === 'boolean') p.capture.errors = c.errors
+    if (ERROR_WINDOWS.includes(c.errorWindowMs as ErrorWindowMs)) p.capture.errorWindowMs = c.errorWindowMs as ErrorWindowMs
+  }
   return p
 }

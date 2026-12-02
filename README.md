@@ -137,6 +137,10 @@ O **Raio-X** são as duas primeiras opções do menu de ações (⋮, no cabeça
 - **Erros do console junto da nota:** ao clicar para anotar, o PxA pega os erros de console e as falhas de rede do último minuto (`console.error`, exceções, promises rejeitadas, `fetch`/XHR com status ≥ 400 ou sem resposta). O editor mostra a lista e você remove o que não tem a ver antes de salvar. No painel o item ganha o selo `⚠ N`.
 - **Desenho no print:** **Desenhar no print**, no ⋮ do item, abre o print num editor com pincel, seta, círculo e X, em rosa, amarelo ou ciano. Ctrl/Cmd+Z desfaz e Esc fecha sem salvar. O traço é pixelado, em blocos de 2px.
 
+## Ligar ao Claude Code (MCP)
+
+Além do `.zip` e do markdown, o PxA pode se ligar direto ao Claude Code por um servidor MCP local: o Claude lista e lê suas anotações (com o print), aponta um elemento na sua tela para você confirmar e marca anotações como Resolvidas. O pareamento é feito uma vez, em Configurações → Conexão MCP. Instalação, ferramentas e segurança estão em [`packages/pxa-mcp/README.md`](packages/pxa-mcp/README.md).
+
 ## Em equipe
 
 - **Apresentar:** o item do menu de ações (⋮) passa pelas anotações uma a uma, como slides, numa call de revisão. A página escurece em volta do elemento e um cartão mostra a nota. Use → ou Espaço para avançar, ← para voltar, Home/End para ir à primeira/última e Esc para sair. Anotações de outra rota aparecem com o print e a rota; se a largura da tela for de outra categoria, o cartão avisa (*anotada em 📱 390px, você está em 🖥️ 1440px*).

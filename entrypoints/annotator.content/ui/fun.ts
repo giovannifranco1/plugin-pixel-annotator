@@ -1,7 +1,7 @@
 import { createKonami } from '@/lib/konami'
 import { defaultProfile, type Profile, type ThemeId } from '@/lib/profile'
 import type { AnnotationStore } from '@/lib/store'
-import { createProfileStorage, type ProfileStorage } from '../profile-storage'
+import { createProfileStorage, type ProfileStorage } from '@/lib/profile-storage'
 import { el } from './dom'
 import type { UiHost } from './host'
 import { pixelIcon, SPEAKER_OFF, SPEAKER_ON } from './icons'
@@ -27,7 +27,8 @@ const SLEEP_CHECK_MS = 1000
 
 /**
  * Mascote, sons e temas (feature Diversão). Ouve o store para saber de anotação nova
- * (número acima da marca; editar/excluir não cria número) e o controller para export/cópia.
+ * (número acima da marca; editar/excluir não cria número), de anotação que virou Resolvida
+ * e o controller para export/cópia.
  */
 export function createFun(ui: UiHost, store: AnnotationStore, mount: PanelMount, deps: FunDeps = {}) {
   const storage = deps.storage ?? createProfileStorage()
@@ -35,6 +36,8 @@ export function createFun(ui: UiHost, store: AnnotationStore, mount: PanelMount,
   const mascot = createMascot()
   let profile = defaultProfile()
   let lastNumber = store.list().at(-1)?.number ?? 0
+  /** Estado conhecido por id (Resolvida ou não): só a transição aberta → Resolvida comemora (RESO-02/06). */
+  let resolved = new Map(store.list().map((a) => [a.id, !!a.resolution]))
   mount.headStart.append(mascot.el)
 
   // Barra abaixo do cabeçalho: tema e som (TEMA-02, SOM-01)
@@ -65,6 +68,17 @@ export function createFun(ui: UiHost, store: AnnotationStore, mount: PanelMount,
 
   const play = (name: SoundName) => { if (profile.sound) sound.play(name) }
   const party = () => mascot.set('festa', PARTY_MS)
+
+  // Restauradas do IndexedDB ou importadas já Resolvidas não contam: nunca foram vistas abertas.
+  store.subscribe(() => {
+    const list = store.list()
+    const was = resolved
+    resolved = new Map(list.map((a) => [a.id, !!a.resolution]))
+    if (list.some((a) => a.resolution && was.get(a.id) === false)) {
+      party()
+      play('quest')
+    }
+  })
 
   store.subscribe(() => {
     const list = store.list()

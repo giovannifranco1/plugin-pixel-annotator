@@ -1,6 +1,6 @@
 import type { UiHost } from './host'
 import { el } from './dom'
-import { CATEGORY_PIXEL_ICON, CHEVRON_DOWN, CHEVRON_UP, circleCheck, MENU, pixelIcon } from './icons'
+import { CATEGORY_PIXEL_ICON, CHEVRON_DOWN, CHEVRON_UP, circleCheck, MENU, pixelIcon, RESOLVED_CHECK } from './icons'
 import type { AnnotationStore } from '@/lib/store'
 import { hostOf, plural } from '@/lib/format'
 import { locate } from '@/lib/resolve'
@@ -16,6 +16,8 @@ export interface PanelActions {
   onImport(file: File): void // IMPO-02
   onDraw(id: string): void // DESE-01
   onChangelog(): void // NOVI-01
+  onReopen(id: string): void // RESO-03
+  onOptions(): void // CONF-01
 }
 
 /** Ferramenta liga/desliga que outra feature põe no menu de ações (Raio-X: Detector e Lupa). */
@@ -126,7 +128,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     return b
   }
 
-  /** Menu do cabeçalho: ferramentas Raio-X, Apresentar, Importar, Exportar e, por último, o Changelog. */
+  /** Menu do cabeçalho: ferramentas Raio-X, Apresentar, Importar, Exportar, Changelog e, por último, Configurações. */
   function panelMenu(): Node[] {
     const empty = store.list().length === 0
     return [
@@ -136,15 +138,17 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       menuItem('Exportar .zip', 'Baixar feedback.md, pxa.json e os prints', () => actions.onExportZip(), empty),
       sep(),
       changelogItem(),
+      menuItem('Configurações', 'Abrir as configurações do PxA numa aba', () => actions.onOptions()),
     ]
   }
 
-  /** Menu de uma anotação: editar, desenhar no print (só com print, DESE-05) e excluir. */
+  /** Menu de uma anotação: editar, desenhar no print (só com print, DESE-05), reabrir (só Resolvida, RESO-03) e excluir. */
   function itemMenu(a: Item): Node[] {
     return [
       menuItem('Editar', `Editar a nota da anotação ${a.number}`, () => actions.onEdit(a.id)),
       ...(a.shot ? [menuItem('Desenhar no print', `Desenhar no print da anotação ${a.number}`, () => actions.onDraw(a.id))] : []),
       sep(),
+      ...(a.resolution ? [menuItem('Reabrir', `Reabrir a anotação ${a.number}`, () => actions.onReopen(a.id))] : []),
       menuItem('Excluir', `Excluir a anotação ${a.number}`, () => actions.onDelete(a.id), false, true),
     ]
   }
@@ -240,11 +244,15 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       ),
       el('span', { className: 'pxa-item-path', textContent: a.path }),
       el('span', { className: 'pxa-item-note', textContent: note }),
+      // RESO-02: resumo do Claude como texto (nunca HTML).
+      ...(a.resolution
+        ? [el('span', { className: 'pxa-item-resolution' }, pixelIcon(RESOLVED_CHECK), el('span', { textContent: a.resolution.summary }))]
+        : []),
       ...thumb(a),
     )
     // Editar, Desenhar e Excluir num ⋮ por anotação (pedido do dev: ícones soltos poluíam a linha).
     const actionsBtn = kebab('pxa-icon pxa-item-menu', `Ações da anotação ${a.number}`, () => itemMenu(a))
-    const li = el('li', { className: 'pxa-item' }, main, actionsBtn)
+    const li = el('li', { className: a.resolution ? 'pxa-item pxa-item--resolved' : 'pxa-item' }, main, actionsBtn)
     li.dataset.id = a.id
     return li
   }

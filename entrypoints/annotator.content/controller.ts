@@ -1,7 +1,7 @@
 import { createStore, type AnnotationDraft, type AnnotationStore } from '@/lib/store'
 import { locate, resolveAnnotation } from '@/lib/resolve'
 import { categoryOf } from '@/lib/viewport'
-import { ERROR_WINDOW_MS, type PxaMessage } from '@/lib/messages'
+import { type PxaMessage } from '@/lib/messages'
 import { hostOf, plural } from '@/lib/format'
 import { readImportFile } from '@/lib/import'
 import type { PageError } from '@/lib/types'
@@ -22,15 +22,18 @@ import { createOverlay } from './ui/overlay'
 import { createPanel } from './ui/panel'
 import { createFun } from './ui/fun'
 import { createChangelog, type ChangelogDeps } from './ui/changelog'
-import { createProfileStorage, type ProfileStorage } from './profile-storage'
+import { defaultProfile, type Profile } from '@/lib/profile'
+import { createProfileStorage, type ProfileStorage } from '@/lib/profile-storage'
 import { showToast } from './ui/toast'
+import { createBridgeLink, type BridgeLink, type BridgeLinkDeps } from './bridge-link'
+import { createAskHighlight } from './ui/ask-highlight'
 
 export type ControllerState = 'inactive' | 'active' | 'editing' | 'capturing' | 'presenting'
 
 export interface ControllerDeps {
   ui?: UiHost
   store?: AnnotationStore
-  capture?: (el: Element, note: string) => Promise<AnnotationDraft>
+  capture?: (el: Element, note: string, settings: { shot: boolean; css: boolean }) => Promise<AnnotationDraft>
   raioX?: RaioXDeps
   /** Perfil (storage.local) compartilhado por Diversão e Changelog. */
   profile?: ProfileStorage
@@ -39,7 +42,17 @@ export interface ControllerDeps {
   /** Aviso nativo de saída com algo não exportado. Desligado quando as anotações são salvas no site (PERS-01). */
   unloadGuard?: boolean
   /** Erros de console/rede do momento (ERRO-03); padrão: pedido ao probe. */
-  errors?: () => Promise<PageError[]>
+  errors?: (windowMs: number) => Promise<PageError[]>
+  /** Ponte MCP (LER): mensagens ao background; padrão `browser.runtime`. */
+  bridge?: Partial<Omit<BridgeLinkDeps, 'store'>>
+}
+
+const bridgeDefaults: Omit<BridgeLinkDeps, 'store' | 'onHighlight'> = {
+  send: (msg) => browser.runtime.sendMessage(msg),
+  listen(listener) {
+    browser.runtime.onMessage.addListener(listener)
+    return () => browser.runtime.onMessage.removeListener(listener)
+  },
 }
 
 const FOCUS_HIGHLIGHT_MS = 1500
@@ -61,23 +74,31 @@ export function createController(deps: ControllerDeps = {}) {
   const ui = deps.ui ?? createHost()
   const store = deps.store ?? createStore()
   const defaultStyle = createDefaultStyle(ui)
-  const capture = deps.capture ?? ((el: Element, note: string) => captureContext(el, note, { ui, defaultStyle }))
+  const capture = deps.capture ?? ((el: Element, note: string, settings) => captureContext(el, note, { ui, defaultStyle, settings }))
   const overlay = createOverlay(ui)
   const markers = createMarkers(ui, store)
-  const recentErrors = deps.errors ?? (() => probeErrors(ERROR_WINDOW_MS))
+  const askHighlight = createAskHighlight(ui, store)
+  const requestErrors = deps.errors ?? probeErrors
+  /** Captura do Perfil (CAPT-01/02): lida na ativação e atualizada por onChange, sem ler o storage a cada clique. */
+  let captureCfg: Profile['capture'] = defaultProfile().capture
+  /** Erros do momento, ou `undefined` (editor sem a seção) quando desligados no Perfil. */
+  const recentErrors = (): Promise<PageError[]> | undefined =>
+    captureCfg.errors ? requestErrors(captureCfg.errorWindowMs).catch(() => []) : undefined
 
   let state: ControllerState = 'inactive'
   let teardown: Array<() => void> = []
   let editor: { close(): void } | null = null // editor de nota, de Desenho ou a Apresentação
   let focusTimer: ReturnType<typeof setTimeout> | undefined
   let pendingFocusTimer: ReturnType<typeof setTimeout> | undefined
+  /** Aba ligada na Ponte MCP: só existe com o modo ativo (LER-04). */
+  let bridgeLink: BridgeLink | null = null
 
   /** Abre o editor de nota; `onSaved` decide o que fazer com a nota (e os erros que sobraram) confirmada. */
   function openEditor(
     anchor: DOMRect,
     initial: string | undefined,
-    errors: PageError[] | Promise<PageError[]>,
-    onSaved: (note: string, errors: PageError[]) => void,
+    errors: PageError[] | Promise<PageError[]> | undefined,
+    onSaved: (note: string, errors: PageError[] | undefined) => void,
   ) {
     editor?.close()
     state = 'editing'
@@ -91,7 +112,7 @@ export function createController(deps: ControllerDeps = {}) {
       },
       onSave(note, kept) {
         editor = null
-        onSaved(note, kept ?? [])
+        onSaved(note, kept)
       },
     })
   }
@@ -102,7 +123,7 @@ export function createController(deps: ControllerDeps = {}) {
     if (raioX.pick()) return
     overlay.highlight(el)
     // Pedido no clique (não no Enter): o editor mostra os erros para o dev remover (ERRO-04).
-    openEditor(el.getBoundingClientRect(), undefined, recentErrors().catch(() => []), (note, errors) => void save(el, note, errors))
+    openEditor(el.getBoundingClientRect(), undefined, recentErrors(), (note, errors) => void save(el, note, errors))
   }
 
   /** Uma nota pré-preenchida (editável) para vários elementos: um print por elemento ao salvar (Raio-X). */
@@ -112,7 +133,7 @@ export function createController(deps: ControllerDeps = {}) {
     first.scrollIntoView({ block: 'center', inline: 'nearest' })
     overlay.highlight(first)
     // Os erros do momento valem para o lote todo, como numa anotação comum (ERRO-03/ERRO-04).
-    openEditor(first.getBoundingClientRect(), note, recentErrors().catch(() => []), async (final, errors) => {
+    openEditor(first.getBoundingClientRect(), note, recentErrors(), async (final, errors) => {
       for (const t of targets) {
         if (state === 'inactive') break
         if (t.isConnected) await save(t, final, errors)
@@ -120,11 +141,11 @@ export function createController(deps: ControllerDeps = {}) {
     })
   }
 
-  async function save(el: Element, note: string, errors: PageError[]) {
+  async function save(el: Element, note: string, errors: PageError[] | undefined) {
     state = 'capturing'
     overlay.hide()
     try {
-      store.add({ ...(await capture(el, note)), errors }, el)
+      store.add({ ...(await capture(el, note, captureCfg)), ...(errors && { errors }) }, el)
     } catch {
       showToast(ui, 'Falha ao anotar')
     } finally {
@@ -195,6 +216,10 @@ export function createController(deps: ControllerDeps = {}) {
     onCopyMarkdown: () => void copyMarkdown(ui, store).then((ok) => ok && fun.exported('markdown')),
     onClearAll: () => store.clear(),
     onChangelog: () => changelog.toggle(),
+    onReopen(id) {
+      if (store.reopen(id)) bridgeLink?.notifyReopen(id) // RESO-03: o Claude fica sabendo
+    },
+    onOptions: () => void Promise.resolve(browser.runtime.sendMessage({ type: 'pxa:open-options' } satisfies PxaMessage)).catch(() => {}), // CONF-01
   }, raioX.tools)
 
   // Um Perfil só para Diversão e Changelog: as gravações entram na mesma fila e não se sobrepõem.
@@ -252,7 +277,15 @@ export function createController(deps: ControllerDeps = {}) {
     panel.show()
     panel.autoCollapse(isMobile())
     focusPendingAfterNavigation() // reativado após navegar por uma anotação: refoca o elemento
+    void profile.load().then((p) => { captureCfg = p.capture }, () => {})
+    bridgeLink = createBridgeLink({ ...bridgeDefaults, onHighlight: askHighlight.ask, ...deps.bridge, store })
     teardown = [
+      () => {
+        askHighlight.dismiss() // responde `dispensado` antes de desligar a ponte
+        bridgeLink?.destroy()
+        bridgeLink = null
+      }, // criado antes do interceptor (usedAt no pointerdown)
+      profile.onChange((p) => { captureCfg = p.capture }),
       fun.activate(), // antes do interceptor: ele interrompe os eventos na captura em window
       installInterceptor(ui, {
         onHover: (el) => { if (state === 'active') overlay.highlight(el) },
@@ -261,7 +294,7 @@ export function createController(deps: ControllerDeps = {}) {
       startTick(() => {
         panel.autoCollapse(isMobile())
         // Todas as leituras de layout primeiro, depois todas as escritas: no máximo um layout por frame.
-        const writes = [overlay.measure(), markers.measure(), raioX.measure()]
+        const writes = [overlay.measure(), markers.measure(), raioX.measure(), askHighlight.measure()]
         for (const write of writes) write()
       }),
       () => clearTimeout(focusTimer),

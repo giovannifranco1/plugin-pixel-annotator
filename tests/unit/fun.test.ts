@@ -4,7 +4,7 @@ import { createPanel } from '@/entrypoints/annotator.content/ui/panel'
 import { createFun } from '@/entrypoints/annotator.content/ui/fun'
 import { MASCOT_PALETTE } from '@/entrypoints/annotator.content/ui/mascot'
 import type { SoundName } from '@/entrypoints/annotator.content/ui/sound'
-import { createProfileStorage, type ProfileStorage } from '@/entrypoints/annotator.content/profile-storage'
+import { createProfileStorage, type ProfileStorage } from '@/lib/profile-storage'
 import { KONAMI } from '@/lib/konami'
 import { defaultProfile, type Profile } from '@/lib/profile'
 import { createStore, type AnnotationStore } from '@/lib/store'
@@ -45,7 +45,7 @@ beforeEach(() => {
   store = createStore()
   sound = { play: vi.fn<(name: SoundName) => void>() }
   undo = []
-  panel = createPanel(ui, store, { onFocus() {}, onEdit() {}, onDelete() {}, onExportZip() {}, onCopyMarkdown() {}, onClearAll() {}, onPresent() {}, onImport() {}, onDraw() {}, onChangelog() {} })
+  panel = createPanel(ui, store, { onFocus() {}, onEdit() {}, onDelete() {}, onExportZip() {}, onCopyMarkdown() {}, onClearAll() {}, onPresent() {}, onImport() {}, onDraw() {}, onChangelog() {}, onReopen() {}, onOptions() {} })
   panel.show()
 })
 afterEach(() => {
@@ -221,5 +221,44 @@ describe('diversão', () => {
     await setup()
     pressKonami()
     expect(mood()).toBe('idle')
+  })
+
+  test('RESO-02 virar Resolvida toca quest com som ligado e não toca com som desligado', async () => {
+    await setup({ ...defaultProfile(), sound: true })
+    const a = add()
+    const b = add()
+    sound.play.mockClear()
+    vi.advanceTimersByTime(1500)
+    store.resolve(a.id, 'feito')
+    expect(sound.play.mock.calls).toEqual([['quest']])
+    expect(mood()).toBe('festa')
+    $('button[aria-label="Desligar som"]').click()
+    await flush()
+    vi.advanceTimersByTime(2000)
+    expect(mood()).toBe('idle')
+    store.resolve(b.id, 'feito também')
+    expect(sound.play.mock.calls).toEqual([['quest']])
+    expect(mood()).toBe('festa') // o mascote comemora mesmo sem som
+  })
+
+  test('RESO-06 atualizar o resumo não toca de novo; restaurar do IndexedDB não toca', async () => {
+    const restored = { ...draft(), id: 'r1', number: 1, createdAt: '', updatedAt: '', resolution: { summary: 'antigo', at: '' } }
+    const open = { ...draft(), id: 'r2', number: 2, createdAt: '', updatedAt: '' }
+    store = createStore(undefined, undefined, { items: [restored, open], meta: { nextNumber: 3, dirty: false } })
+    await setup({ ...defaultProfile(), sound: true })
+    expect(sound.play).not.toHaveBeenCalled()
+    expect(mood()).toBe('idle')
+    store.resolve('r1', 'resumo novo') // já Resolvida: só troca o resumo
+    expect(sound.play).not.toHaveBeenCalled()
+    expect(mood()).toBe('idle')
+    store.resolve('r2', 'feito')
+    expect(sound.play.mock.calls).toEqual([['quest']])
+    vi.advanceTimersByTime(2000)
+    store.resolve('r2', 'feito, de novo')
+    expect(sound.play.mock.calls).toEqual([['quest']])
+    expect(mood()).toBe('idle')
+    store.reopen('r2')
+    store.resolve('r2', 'agora sim') // reaberta e resolvida de novo: é outra transição
+    expect(sound.play.mock.calls).toEqual([['quest'], ['quest']])
   })
 })
