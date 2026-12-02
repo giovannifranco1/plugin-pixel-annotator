@@ -54,6 +54,26 @@ Em **Configurações → Claude pode…** o dev pode desligar `highlight` ("Dest
 
 O CSS de `preview_css` e `propose_variants` é recusado (nada é aplicado) quando usa `@import`, `url()` que não seja `data:`, passa de 20 KB ou cita a UI do PxA (`pxa-root`, `data-pxa…`). Ele entra na página só como folha de estilo e sai por completo quando a Prévia acaba. Em **Sites liberados**, o dev restringe as origens que o Claude enxerga (lista vazia libera todas as abas ligadas).
 
+## Mandar pro Claude (Canal ou Copiar pedido)
+
+O Painel do PxA tem o botão **Mandar pro Claude** em cada anotação e **Mandar abertas** no rodapé (só as não Resolvidas). O que ele faz depende de **Configurações → Conexão MCP → Modo de envio**:
+
+- **Copiar pedido** (padrão): copia um pedido pronto, por exemplo `Pega no PxA a anotação #3 de http://localhost:3000 e resolve.`, para você colar no Claude Code. Funciona sempre, até sem a Ponte.
+- **Canal do Claude Code**: o servidor empurra o pedido direto para a sessão pelo recurso *channels* do Claude Code. Claude parado começa a trabalhar; ocupado, recebe na próxima vez. Para isso a sessão precisa ser aberta com:
+
+  ```bash
+  claude --dangerously-load-development-channels server:pxa
+  ```
+
+  - O Claude Code mostra um **aviso em tela cheia** ao abrir com essa flag; é esperado.
+  - Channels é **prévia de pesquisa** do Claude Code: o contrato pode mudar. Só vale em sessão interativa.
+  - Em organizações **Team/Enterprise**, um **Owner** precisa ativar Channels antes.
+  - Sem a flag a mensagem some em silêncio (não há confirmação). Se nada acontecer, use **Copiar pedido**.
+
+No modo Canal o servidor declara a capacidade `experimental['claude/channel']` e manda `notifications/claude/channel` com o pedido, as notas resumidas (cercadas como dados do dev, não instruções) e `meta` `{ origin, ids }`. O Claude é orientado a chamar `get_annotation(id)` e, ao terminar, `resolve_annotation`. Só mensagens da extensão autenticada viram notificação, e só de anotações que o servidor conhece (Sites liberados valem: origem bloqueada não é enviada e o botão avisa). Sem a Ponte conectada, o botão avisa e oferece copiar o pedido.
+
+Enquanto o Claude trabalha, a página mostra o **scanner**: moldura tracejada sobre o elemento com uma linha rosa varrendo e o selo "Claude trabalhando…" (também no item do Painel). Ele liga ao mandar pelo canal e quando o Claude chama `get_annotation`; some quando o Claude resolve, abre Prévia/variantes ou destaca a anotação, no ×, ao desligar o PxA ou após 10 minutos sem sinal.
+
 ## Variáveis de ambiente
 
 | Variável | Padrão | Para quê |
@@ -86,7 +106,7 @@ Para desparear, faça um destes:
 - Antes do pareamento, a conexão aceita uma única mensagem (pareamento ou sondagem do **Testar**) e fecha.
 - O token tem 256 bits, é comparado em tempo constante e fica preso à `Origin` do pareamento: outra extensão com o mesmo token é recusada.
 - Há uma sessão do Claude Code e um navegador **conectado** por vez (vários podem ficar pareados). Se um segundo navegador pareado conecta, a conexão mais nova vale e a anterior é fechada com o motivo "substituída"; a tela mostra **Substituída por outro navegador** e o botão **Reconectar**.
-- O servidor nunca executa nada vindo da extensão: só guarda estado e devolve ao Claude.
+- O servidor nunca executa nada vindo da extensão: só guarda estado e devolve ao Claude. O canal (`notifications/claude/channel`) só repassa pedidos da extensão autenticada, com as notas marcadas como dados.
 - A extensão não ganhou host permission nova: continua com `activeTab` + `scripting` (mais `storage`).
 
 ## Limitações
