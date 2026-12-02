@@ -21,7 +21,7 @@ export interface Profile {
   bridgePort: number
   /**
    * O que o Claude pode fazer nas abas (CONF-03). `preview`: Pré-visualizar CSS (SEGC-03);
-   * `variants`: Variantes padrão do editor de nota (QTDE-02).
+   * `variants`: Variantes padrão, a quantidade que o Claude propõe (QTDE-02, VARV-01).
    */
   claude: { highlight: boolean; resolve: boolean; preview: boolean; variants: VariantCount }
   /** Origens liberadas para a ponte, normalizadas; vazio = todas (SITE-01). */

@@ -320,22 +320,24 @@ async function annotateSave(page: Page, server: Server, note = 'botão sem desta
   return (await listAnnotations(server.mcp))![0]!.id as string
 }
 
-test('QTDE-01/QTDE-03/VARI-01..03/HIST-01..03/PREV-05 página com CSP: 3 variantes, alterna, escolhe B, Rodada no Painel e no export; reload tira a Prévia', async ({ context, sw, page, toggle, server }) => {
+test('VARV-01/QTDE-03/VARI-01..03/HIST-01..03/PREV-05 página com CSP: 3 variantes, alterna, escolhe B, Rodada no Painel e no export; reload tira a Prévia', async ({ context, sw, page, toggle, server }) => {
   test.setTimeout(60_000)
-  await pairedOnCsp({ context, sw, page, toggle, server })
+  const options = await pairedOnCsp({ context, sw, page, toggle, server })
 
-  // QTDE-01: Variantes = 3 no editor de nota.
+  // VARV-01: o editor de nota não tem seletor; a quantidade vem de Configurações → Variantes padrão.
+  await options.getByLabel('Variantes padrão').selectOption('3')
+  await expect.poll(() => sw.evaluate(async () => (await (globalThis as any).chrome.storage.local.get('pxa:profile'))['pxa:profile']?.claude?.variants)).toBe(3)
+  await page.bringToFront()
   await page.locator('#save').click()
   await editor(page).fill('botão sem destaque')
-  const count = pxa(page).getByRole('group', { name: 'Variantes' })
-  await expect(count.locator('[aria-pressed="true"]')).toHaveText('1')
-  await count.getByRole('button', { name: '3', exact: true }).click()
+  await expect(pxa(page).getByRole('group', { name: 'Variantes' })).toHaveCount(0)
   await editor(page).press('Enter')
   await expect(items(page)).toHaveCount(1)
   await expect.poll(async () => (await listAnnotations(server.mcp))?.[0]?.variantCount).toBe(3)
   const id = (await listAnnotations(server.mcp))![0]!.id as string
-  // QTDE-03: o get_annotation informa a quantidade pedida.
+  // QTDE-03: o get_annotation informa a quantidade pedida; VARV-01: o scanner diz quantas.
   expect(toolText(await callTool(server.mcp, 'get_annotation', { id }))).toContain('Variantes pedidas:** 3')
+  await expect(items(page).first().locator('.pxa-item-working')).toContainText('Claude gerando 3 variantes…')
 
   // VARI-01: abre o Seletor com A aplicada ao vivo, sob CSP.
   const pending = callTool(server.mcp, 'propose_variants', { id, variants: VARIANTS })
@@ -478,16 +480,15 @@ test('VARI-05 Misturar… devolve o pedido do dev e volta a página ao original'
 // ── Mandar pro Claude, scanner e indicador da Ponte (feature mcp-enviar-claude) ─────────────
 
 const sendButton = (page: Page, n: number) => pxa(page).getByRole('button', { name: `Mandar a anotação ${n} pro Claude`, exact: true })
-const scans = (page: Page) => pxa(page).locator('.pxa-scan .pxa-box:visible')
+const scans = (page: Page) => pxa(page).locator('.pxa-scan:not(.pxa-scan--waiting) .pxa-box:visible')
 const conx = (page: Page) => pxa(page).locator('header .pxa-conx')
 
-test('VARV-01/ENVI-03 sem Ponte: editor sem Variantes; Copiar pedido copia o pedido do item e o das abertas', async ({ context, page, toggle }) => {
+test('ENVI-03 sem Ponte: Copiar pedido copia o pedido do item e o das abertas', async ({ context, page, toggle }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
   await page.goto(`${BASE}/index.html`)
   await toggle(page)
   await page.locator('#save').click()
   await expect(editor(page)).toBeVisible()
-  await expect(pxa(page).getByRole('group', { name: 'Variantes' })).toHaveCount(0) // VARV-01
   await editor(page).fill('botão desalinhado')
   await editor(page).press('Enter')
   await expect(items(page)).toHaveCount(1)
@@ -499,7 +500,7 @@ test('VARV-01/ENVI-03 sem Ponte: editor sem Variantes; Copiar pedido copia o ped
   await expect(toast(page)).toHaveText('Pedido copiado — cole no Claude Code')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`Pega no PxA a anotação #2 de ${BASE} e resolve.`)
 
-  await pxa(page).getByRole('button', { name: 'Mandar abertas', exact: true }).click()
+  await pxa(page).getByRole('button', { name: 'Mandar as anotações abertas pro Claude', exact: true }).click() // ENVI-02: só ícone no rodapé
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`Pega no PxA as anotações abertas de ${BASE} (#1, #2) e resolve uma por uma.`)
 })
 
@@ -540,6 +541,26 @@ test('SCAN-01/SCAN-02 get_annotation liga o scanner; resolve_annotation desliga'
 
   expect((await callTool(server.mcp, 'resolve_annotation', { id: annotation.id, summary: 'alinhei' })).isError).toBeFalsy()
   await expect(scans(page)).toHaveCount(0)
+  await expect(items(page).first().locator('.pxa-item-working')).toHaveCount(0)
+})
+
+test('SCAN-04/SCAN-06 set_status: aguardando troca a varredura por "Claude perguntou: …"; parado apaga', async ({ context, sw, page, toggle, server }) => {
+  const { annotation } = await pairedWithOne({ context, sw, page, toggle, server })
+  expect((await callTool(server.mcp, 'get_annotation', { id: annotation.id })).isError).toBeFalsy()
+  await expect(scans(page)).toHaveCount(1) // varrendo
+
+  const question = 'Quer o botão alinhado à esquerda ou centralizado?'
+  const waiting = await callTool(server.mcp, 'set_status', { id: annotation.id, state: 'aguardando', message: question })
+  expect(waiting.isError).toBeFalsy()
+  const badge = pxa(page).locator('.pxa-scan-badge--waiting:visible')
+  await expect(badge).toContainText(`Claude perguntou: ${question}`)
+  await expect(scans(page)).toHaveCount(0) // sem a moldura que varre
+  await expect(pxa(page).locator('.pxa-scan--waiting .pxa-box:visible')).toHaveCount(1)
+  await expect(items(page).first().locator('.pxa-item-working--waiting')).toContainText(`Claude perguntou: ${question}`)
+
+  expect((await callTool(server.mcp, 'set_status', { id: annotation.id, state: 'parado' })).isError).toBeFalsy()
+  await expect(badge).toHaveCount(0)
+  await expect(pxa(page).locator('.pxa-scan--waiting .pxa-box:visible')).toHaveCount(0)
   await expect(items(page).first().locator('.pxa-item-working')).toHaveCount(0)
 })
 

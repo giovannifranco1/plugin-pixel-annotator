@@ -211,7 +211,7 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
   const highlight = checkbox('Destacar elemento', (on) => void save((p) => ({ ...p, claude: { ...p.claude, highlight: on } })))
   const resolve = checkbox('Resolver anotações', (on) => void save((p) => ({ ...p, claude: { ...p.claude, resolve: on } })))
   const preview = checkbox('Pré-visualizar CSS', (on) => void save((p) => ({ ...p, claude: { ...p.claude, preview: on } })))
-  // QTDE-02: valor inicial do seletor Variantes no editor de nota.
+  // QTDE-02/VARV-01: a quantidade de variantes que o Claude propõe (o editor de nota não tem seletor).
   const variantsSelect = el('select', {}, ...VARIANT_COUNTS.map((n) => el('option', { value: String(n) }, String(n))))
   variantsSelect.addEventListener('change', () => {
     const n = Number(variantsSelect.value)

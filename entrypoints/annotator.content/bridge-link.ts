@@ -1,9 +1,9 @@
 import type { AnnotationStore } from '@/lib/store'
 import type { BridgePingResponse, BridgeReqResponse, BridgeSendResponse, BridgeStatus, PxaMessage } from '@/lib/messages'
-import { isRecord, KEEPALIVE_MS, toBridgeAnnotation, type PreviewAnswer, type VariantsAnswer } from '@/lib/bridge-protocol'
+import { isClaudeState, isRecord, KEEPALIVE_MS, toBridgeAnnotation, type ClaudeState, type PreviewAnswer, type VariantsAnswer } from '@/lib/bridge-protocol'
 import { checkPreviewCss, LABEL_MAX, MESSAGE_MAX, WHY_MAX } from '@/lib/css-guard'
 import { findTarget, type TargetRef } from '@/lib/resolve'
-import { isVariant, MAX_VARIANTS, type Variant } from '@/lib/types'
+import { isVariant, MAX_VARIANTS, type Annotation, type Variant, type VariantCount } from '@/lib/types'
 import { displayShot } from '@/lib/export-names'
 import { ownBytes } from '@/lib/import'
 import { section, type PrintMode } from '@/lib/markdown'
@@ -36,11 +36,13 @@ export interface BridgeLinkDeps {
   /** Status da Ponte: pedido ao ligar e a cada `pxa:bridge-status-changed` (VARV-01, CONX-01). */
   onStatus?: (status: BridgeStatus) => void
   /**
-   * Pedido do Claude sobre uma anotação aceito pela aba (SCAN-01/02): `get`/`resolve` depois de dar
-   * certo; `highlight`/`preview`/`variants` quando a UI abre (sem esperar a resposta do dev). Um pedido
-   * que falha não avisa. O que fazer com o sinal fica com quem recebe.
+   * Estado do Claude numa anotação, deduzido de um pedido aceito pela aba (SCAN-01/02/04): `get` →
+   * `trabalhando`; `resolve` (depois de dar certo) e `highlight`/`preview`/`variants` (quando a UI abre,
+   * sem esperar o dev) → `parado`; `status` → o estado informado. Um pedido que falha não avisa.
    */
-  onSignal?: (op: string, id: string) => void
+  onSignal?: (id: string, status: ClaudeStatus) => void
+  /** Quantidade efetiva de variantes da anotação (VARV-01), vista no estado e no markdown do `get`. Sem o dep, a da anotação ou 1. */
+  requested?: (id: string) => VariantCount
   now?: () => number
   /** Reduz o print pela metade (canvas); injetado porque o happy-dom não tem canvas. */
   shrink?: (png: Blob) => Promise<Blob>
@@ -54,6 +56,12 @@ export interface PreviewRequest {
   annotationId?: string
   selector?: string
 }
+/** `status` validado (SCAN-04): a mensagem só vale com `aguardando`. */
+export interface ClaudeStatus {
+  state: ClaudeState
+  message?: string
+}
+
 /** `variants` validado: 1 a 4 variantes, só `label`/`why`/`css`. */
 export interface VariantsRequest {
   id: string
@@ -63,6 +71,8 @@ export interface VariantsRequest {
 export interface BridgeLink {
   /** Reabrir feito pelo dev no Painel: as outras abas da origem reabrem também (LER-07). */
   notifyReopen(id: string): void
+  /** Reenvia o estado (as Variantes padrão mudaram, VARV-01). */
+  refresh(): void
   /** Mandar pro Claude no modo Canal (ENVI-04): o estado pendente vai antes, para o servidor conhecer as anotações. */
   sendToClaude(ids: string[]): Promise<BridgeSendResponse>
   /** Desligar o modo: avisa o background (LER-04) e remove timers e listeners. */
@@ -123,6 +133,14 @@ function parsePreview(args: unknown): PreviewRequest {
   throw new Error('bad-args')
 }
 
+function parseStatus(args: unknown): { id: string; status: ClaudeStatus } {
+  const id = idOf(args)
+  if (id === null || !isRecord(args) || !isClaudeState(args.state)) throw new Error('bad-args')
+  const { message } = args
+  if (message !== undefined && (typeof message !== 'string' || message.length > MESSAGE_MAX)) throw new Error('bad-args')
+  return { id, status: args.state === 'aguardando' && message ? { state: args.state, message } : { state: args.state } }
+}
+
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max
 
 function parseVariants(args: unknown): VariantsRequest {
@@ -151,6 +169,8 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
   let debounce: ReturnType<typeof setTimeout> | undefined
   let ping: ReturnType<typeof setTimeout> | undefined
   let alive = true
+  /** Quantidade que o Claude vê (VARV-01): a regra é de quem injeta `requested`. */
+  const requested = (a: Annotation): Annotation => ({ ...a, variantCount: deps.requested?.(a.id) ?? a.variantCount ?? 1 })
 
   // Background dormindo/reiniciando: a mensagem pode falhar; o ping seguinte acerta o estado (LER-06).
   const send = (msg: PxaMessage): Promise<unknown> => {
@@ -172,7 +192,7 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
         url: location.href,
         title: document.title,
         usedAt,
-        annotations: store.list().map(toBridgeAnnotation),
+        annotations: store.list().map((a) => toBridgeAnnotation(requested(a))),
       },
     })
   }
@@ -227,7 +247,7 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
       if (result === 'too-big') print = 'too-big'
       else image = result
     }
-    const data: GetData = { markdown: section(a, { print }) }
+    const data: GetData = { markdown: section(requested(a), { print }) }
     if (image) data.image = image
     return { ok: true, data }
   }
@@ -262,7 +282,7 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
   async function handle(op: string, args: unknown): Promise<BridgeReqResponse> {
     const accepted = () => {
       const id = idOf(args)
-      if (id !== null && store.get(id)) deps.onSignal?.(op, id)
+      if (id !== null && store.get(id)) deps.onSignal?.(id, { state: op === 'get' ? 'trabalhando' : 'parado' })
     }
     switch (op) {
       case 'get': {
@@ -284,6 +304,12 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
         const id = idOf(args)
         if (id === null || !store.get(id)) return { ok: false, error: 'not-found' }
         return { ok: true, data: store.reopen(id) }
+      }
+      case 'status': {
+        const { id, status } = parseStatus(args)
+        if (!store.get(id)) return { ok: false, error: 'not-found' }
+        deps.onSignal?.(id, status)
+        return { ok: true, data: 'ok' }
       }
       case 'highlight':
         return opened(deps.onHighlight(args), accepted)
@@ -330,6 +356,7 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
     notifyReopen(id) {
       void send({ type: 'pxa:bridge-reopen', id })
     },
+    refresh: scheduleState,
     async sendToClaude(ids) {
       sendState() // o servidor tem de conhecer as anotações antes do `send`
       const res = (await send({ type: 'pxa:bridge-send', ids })) as BridgeSendResponse | undefined

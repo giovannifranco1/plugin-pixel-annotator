@@ -11,7 +11,7 @@ export const STYLES = `
   ${WAIT_VAR}
   position: fixed; inset: 0; pointer-events: none;
   font: 12px/1.4 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  color: var(--pxa-ink); -webkit-font-smoothing: none; image-rendering: pixelated;
+  color: var(--pxa-ink); image-rendering: pixelated;
 }
 button {
   font: inherit; cursor: pointer; color: var(--pxa-ink); background: var(--pxa-surface);
@@ -320,13 +320,6 @@ ${SETTINGS_CSS}
 }
 .pxa-variant-compose textarea:focus { border-color: var(--pxa-accent); }
 .pxa-variant-compose button { justify-self: end; }
-/* Variantes no editor de nota (QTDE-01): segmentado [1][2][3][4]. */
-.pxa-variant-count { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
-.pxa-segmented { display: inline-flex; }
-.pxa-segmented button { min-width: 26px; padding: 2px 6px; margin-right: -2px; box-shadow: none; }
-.pxa-segmented button:last-child { margin-right: 0; box-shadow: 2px 2px 0 var(--pxa-ink); }
-.pxa-segmented button[aria-pressed="true"] { position: relative; background: var(--pxa-primary); color: var(--pxa-on-accent); font-weight: 700; }
-.pxa-segmented button:active:not(:disabled) { transform: none; }
 /* Painel: Prévia mantida (PREV-05) e rodadas de variantes (HIST-02). */
 .pxa-item { flex-wrap: wrap; }
 .pxa-item-preview, .pxa-item-variants { flex: 1 0 100%; min-width: 0; }
@@ -350,13 +343,16 @@ ${SETTINGS_CSS}
 .pxa-round li { overflow-wrap: anywhere; color: var(--pxa-muted); }
 .pxa-round li.pxa-round-chosen { color: var(--pxa-ink); font-weight: 700; }
 /* Mandar pro Claude (feature 2026-12-02-mcp-enviar-claude): botão no item, selo de trabalho e indicador da Ponte. */
-.pxa-panel footer .pxa-send-open { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 6px; }
 .pxa-item-working { flex: 1 0 100%; min-width: 0; display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .pxa-item-working > span {
-  padding: 0 6px; background: var(--pxa-head-bg); color: var(--pxa-head-fg); border: 2px solid var(--pxa-accent); font-weight: 700;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; background: var(--pxa-head-bg); color: var(--pxa-head-fg); border: 2px solid var(--pxa-accent); font-weight: 700;
   animation: pxa-blink-text 1s steps(1, end) infinite;
 }
 .pxa-item-working button { flex: none; padding: 0 6px; box-shadow: none; }
+.pxa-item-working--waiting > span {
+  border-color: var(--pxa-wait); animation: none;
+  white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+}
 @keyframes pxa-blink-text { 50% { border-color: var(--pxa-head-bg); } }
 .pxa-panel header .pxa-conx {
   display: grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0;
@@ -385,6 +381,11 @@ ${SETTINGS_CSS}
   background: var(--pxa-head-bg); color: var(--pxa-head-fg); border: 2px solid var(--pxa-accent);
   font-weight: 700; white-space: nowrap;
 }
+.pxa-scan-badge > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* SCAN-04: "Claude perguntou: …": sem a linha que varre, na cor de espera. */
+.pxa-scan--waiting .pxa-box { border-color: var(--pxa-wait); background: transparent; }
+.pxa-scan--waiting .pxa-box::after { display: none; }
+.pxa-scan-badge--waiting { border-color: var(--pxa-wait); }
 .pxa-scan-badge button { padding: 0 5px; background: transparent; border: 0; box-shadow: none; color: inherit; line-height: 1; }
 .pxa-scan-badge button:hover { background: var(--pxa-hover); color: var(--pxa-ink); }
 `

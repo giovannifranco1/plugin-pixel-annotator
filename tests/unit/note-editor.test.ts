@@ -16,7 +16,7 @@ describe('note editor', () => {
     openNoteEditor(ui, { anchor, onSave, onCancel: vi.fn() })
     textarea().value = '  padding maior  '
     key('Enter')
-    expect(onSave).toHaveBeenCalledWith('padding maior', undefined, undefined)
+    expect(onSave).toHaveBeenCalledWith('padding maior', undefined)
     expect(ui.root.querySelector('.pxa-editor')).toBeNull()
   })
 
@@ -68,7 +68,7 @@ describe('note editor', () => {
     expect(ui.root.querySelector('.pxa-errors-title')!.textContent).toBe('⚠ 1 erro')
     textarea().value = 'nota'
     key('Enter')
-    expect(onSave).toHaveBeenCalledWith('nota', [errs[1]], undefined)
+    expect(onSave).toHaveBeenCalledWith('nota', [errs[1]])
   })
 
   test('ERRO-04 remover todos some com a lista e salva lista vazia', () => {
@@ -78,7 +78,7 @@ describe('note editor', () => {
     expect(ui.root.querySelector('.pxa-errors')).toBeNull()
     textarea().value = 'nota'
     key('Enter')
-    expect(onSave).toHaveBeenCalledWith('nota', [], undefined)
+    expect(onSave).toHaveBeenCalledWith('nota', [])
   })
 
   test('ERRO-04 erros chegando por Promise aparecem quando o probe responde', async () => {
@@ -98,7 +98,7 @@ describe('note editor', () => {
     key('Enter')
     expect(onSave).not.toHaveBeenCalled()
     resolve(errs)
-    await vi.waitFor(() => expect(onSave).toHaveBeenCalledWith('rápido', errs, undefined))
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledWith('rápido', errs))
   })
 
   test('ERRO-04 sem erros não mostra a lista', () => {
@@ -106,26 +106,13 @@ describe('note editor', () => {
     expect(ui.root.querySelector('.pxa-errors')).toBeNull()
   })
 
-  test('QTDE-01 seletor Variantes [1][2][3][4] com aria-pressed: começa no valor dado, clicar troca, salvar devolve a quantidade', () => {
+  test('VARV-01 o editor não tem o seletor Variantes (a quantidade vem só das Configurações)', () => {
     const onSave = vi.fn()
-    openNoteEditor(ui, { anchor, variants: 3, onSave, onCancel: vi.fn() })
-    const group = ui.root.querySelector<HTMLElement>('.pxa-editor [role="group"][aria-label="Variantes"]')!
-    expect(group).not.toBeNull()
-    const buttons = [...group.querySelectorAll<HTMLButtonElement>('button')]
-    expect(buttons.map((b) => b.textContent)).toEqual(['1', '2', '3', '4'])
-    expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true', 'false'])
-    expect(buttons.every((b) => b.type === 'button')).toBe(true) // clicar não envia o form
-    buttons[1]!.click()
-    expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false', 'false'])
-    expect(ui.root.querySelector('.pxa-editor')).not.toBeNull()
+    openNoteEditor(ui, { anchor, onSave, onCancel: vi.fn() })
+    expect(ui.root.querySelector('.pxa-editor [aria-label="Variantes"]')).toBeNull()
     textarea().value = 'mais respiro'
     key('Enter')
-    expect(onSave).toHaveBeenCalledWith('mais respiro', undefined, 2)
-  })
-
-  test('QTDE-01 sem a opção variants o editor não mostra o seletor', () => {
-    openNoteEditor(ui, { anchor, onSave: vi.fn(), onCancel: vi.fn() })
-    expect(ui.root.querySelector('.pxa-editor [aria-label="Variantes"]')).toBeNull()
+    expect(onSave.mock.calls).toEqual([['mais respiro', undefined]])
   })
 })
 

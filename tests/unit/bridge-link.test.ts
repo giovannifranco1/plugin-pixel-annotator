@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { createBridgeLink, type BridgeLink, type BridgeLinkDeps, type MessageListener } from '@/entrypoints/annotator.content/bridge-link'
+import { createBridgeLink, STATE_DEBOUNCE_MS, type BridgeLink, type BridgeLinkDeps, type MessageListener } from '@/entrypoints/annotator.content/bridge-link'
 import { createStore } from '@/lib/store'
 import { KEEPALIVE_MS, NOT_FOUND_ELEMENT } from '@/lib/bridge-protocol'
 import { LABEL_MAX, MESSAGE_MAX, WHY_MAX } from '@/lib/css-guard'
@@ -380,7 +380,7 @@ describe('bridge-link', () => {
     expect(await link.sendToClaude(['x'])).toEqual({ ok: false, error: 'not-connected' })
   })
 
-  test('SCAN-01/SCAN-02 onSignal avisa get, resolve, highlight, preview e variants com id; preview por seletor não', async () => {
+  test('SCAN-01/SCAN-02 onSignal: get vira trabalhando; resolve e highlight viram parado; preview por seletor não avisa', async () => {
     const onSignal = vi.fn()
     const { store } = setup({ onSignal })
     const a = store.add(draft())
@@ -389,7 +389,7 @@ describe('bridge-link', () => {
     await request('highlight', { id: a.id, message: 'é esse?' })
     await request('preview', { css: '.x{color:red}', message: 'm', selector: '.x' })
     await request('resolve', { id: a.id, summary: 'feito' })
-    expect(onSignal.mock.calls).toEqual([['get', a.id], ['highlight', a.id], ['resolve', a.id]])
+    expect(onSignal.mock.calls).toEqual([[a.id, { state: 'trabalhando' }], [a.id, { state: 'parado' }], [a.id, { state: 'parado' }]])
   })
 
   test('SCAN-02 pedido do Claude que falha não manda sinal (o scanner segue)', async () => {
@@ -414,7 +414,59 @@ describe('bridge-link', () => {
     setup({ store, onSignal, onPreview: () => new Promise(() => {}), onVariants: () => new Promise(() => {}) })
     void request('preview', { css: 'p{}', message: 'm', id: a.id })
     void request('variants', { id: a.id, variants: [{ label: 'A', why: 'x', css: 'p{}' }] })
-    await vi.waitFor(() => expect(onSignal.mock.calls).toEqual([['preview', a.id], ['variants', a.id]]))
+    await vi.waitFor(() => expect(onSignal.mock.calls).toEqual([[a.id, { state: 'parado' }], [a.id, { state: 'parado' }]]))
+  })
+
+  test('VARV-01 estado da ponte e markdown do get levam a quantidade efetiva: a da anotação (legado) ou a das Configurações', async () => {
+    const store = createStore()
+    const a = store.add(draft())
+    const legacy = store.add(draft({ variantCount: 2 }))
+    setup({ store, requested: (id) => store.get(id)?.variantCount ?? 4 })
+    const [msg] = ofType('pxa:bridge-state')
+    expect(msg!.state.annotations.map((x) => x.variantCount)).toEqual([4, 2])
+    expect(store.get(a.id)).not.toHaveProperty('variantCount')
+    const got = await request('get', { id: a.id })
+    expect(got.ok && (got.data as { markdown: string }).markdown).toContain('Variantes pedidas:** 4')
+  })
+
+  test('VARV-01 refresh reenvia o estado (Variantes padrão mudou)', async () => {
+    vi.useFakeTimers()
+    let n: 1 | 3 = 1
+    const store = createStore()
+    store.add(draft())
+    const { link } = setup({ store, requested: () => n })
+    n = 3
+    link.refresh()
+    vi.advanceTimersByTime(STATE_DEBOUNCE_MS)
+    expect(ofType('pxa:bridge-state').at(-1)!.state.annotations[0]!.variantCount).toBe(3)
+  })
+
+  test('SCAN-04 status valida os args, responde ok e avisa o controller com o estado e a mensagem', async () => {
+    const onSignal = vi.fn()
+    const { store } = setup({ onSignal })
+    const a = store.add(draft())
+    expect(await request('status', { id: a.id, state: 'aguardando', message: 'Qual cor?' })).toEqual({ ok: true, data: 'ok' })
+    expect(await request('status', { id: a.id, state: 'aguardando' })).toEqual({ ok: true, data: 'ok' })
+    expect(await request('status', { id: a.id, state: 'parado', message: 'ignorada' })).toEqual({ ok: true, data: 'ok' })
+    expect(await request('status', { id: a.id, state: 'trabalhando' })).toEqual({ ok: true, data: 'ok' })
+    expect(onSignal.mock.calls).toEqual([
+      [a.id, { state: 'aguardando', message: 'Qual cor?' }],
+      [a.id, { state: 'aguardando' }],
+      [a.id, { state: 'parado' }],
+      [a.id, { state: 'trabalhando' }],
+    ])
+  })
+
+  test('SCAN-04 status com id desconhecido é not-found; estado, mensagem longa ou de outro tipo são bad-args (sem sinal)', async () => {
+    const onSignal = vi.fn()
+    const { store } = setup({ onSignal })
+    const a = store.add(draft())
+    expect(await request('status', { id: 'nao-existe', state: 'parado' })).toEqual({ ok: false, error: 'not-found' })
+    expect(await request('status', { id: a.id, state: 'pensando' })).toEqual({ ok: false, error: 'bad-args' })
+    expect(await request('status', { id: a.id, state: 'aguardando', message: 'x'.repeat(MESSAGE_MAX + 1) })).toEqual({ ok: false, error: 'bad-args' })
+    expect(await request('status', { id: a.id, state: 'aguardando', message: 42 })).toEqual({ ok: false, error: 'bad-args' })
+    expect(await request('status', { state: 'parado' })).toEqual({ ok: false, error: 'bad-args' })
+    expect(onSignal).not.toHaveBeenCalled()
   })
 
   test('CONX-01 status-changed que chega antes da resposta do pedido inicial vence (resposta velha é ignorada)', async () => {

@@ -86,29 +86,30 @@ export function createController(deps: ControllerDeps = {}) {
   const overlay = createOverlay(ui)
   const markers = createMarkers(ui, store)
   const askHighlight = createAskHighlight(ui, store)
-  /** Scanner "Claude trabalhando" (SCAN-01..03). */
-  const scanner = createScanner(ui, store)
+  /** Scanner "Claude trabalhando" (SCAN-01..04); "gerando N variantes" com a quantidade efetiva (VARV-01). */
+  const scanner = createScanner(ui, store, { requested: (id) => requestedOf(id) })
   /** Uma Prévia por aba (PREV-05) e o Seletor de variantes que a aplica (PREV-01, VARI-01). */
   const previewSheet = createPreviewSheet()
   const picker = createVariantPicker(ui, previewSheet)
   const requestErrors = deps.errors ?? probeErrors
   /** Captura do Perfil (CAPT-01/02): lida na ativação e atualizada por onChange, sem ler o storage a cada clique. */
   let captureCfg: Profile['capture'] = defaultProfile().capture
-  /** Variantes padrão do Perfil (QTDE-02): valor inicial do seletor numa anotação nova. */
+  /** Variantes padrão do Perfil (QTDE-02, VARV-01): a única fonte da quantidade (o editor não tem seletor). */
   let defaultVariants: VariantCount = defaultProfile().claude.variants
+  /** Quantas variantes o Claude deve propor: o campo legado da anotação (pxa.json/IndexedDB antigos) ou o Perfil. */
+  const requestedOf = (id: string): VariantCount => store.get(id)?.variantCount ?? defaultVariants
   /** Mandar pro Claude (ENVI-01): copiar o pedido ou mandar pelo canal. */
   let sendMode: SendMode = defaultProfile().sendMode
   const applyProfile = (p: Profile) => {
     captureCfg = p.capture
-    defaultVariants = p.claude.variants
+    if (defaultVariants !== p.claude.variants) {
+      defaultVariants = p.claude.variants
+      bridgeLink?.refresh() // o servidor lista a quantidade efetiva
+    }
     sendMode = p.sendMode
   }
-  /** Status da Ponte visto pela aba (VARV-01, CONX-01): pedido ao ligar e atualizado pelo background. */
-  let bridgeStatus: BridgeStatus = { state: 'unpaired' }
-  const onStatus = (s: BridgeStatus) => {
-    bridgeStatus = s
-    panel.setBridge(s)
-  }
+  /** Status da Ponte visto pela aba (CONX-01): pedido ao ligar e atualizado pelo background. */
+  const onStatus = (s: BridgeStatus) => panel.setBridge(s)
   /** Erros do momento, ou `undefined` (editor sem a seção) quando desligados no Perfil. */
   const recentErrors = (): Promise<PageError[]> | undefined =>
     captureCfg.errors ? requestErrors(captureCfg.errorWindowMs).catch(() => []) : undefined
@@ -121,16 +122,12 @@ export function createController(deps: ControllerDeps = {}) {
   /** Aba ligada na Ponte MCP: só existe com o modo ativo (LER-04). */
   let bridgeLink: BridgeLink | null = null
 
-  /**
-   * Abre o editor de nota; `onSaved` decide o que fazer com a nota (e os erros que sobraram) confirmada.
-   * `variants`: quantidade inicial do seletor (QTDE-01); a marcada volta em `onSaved`.
-   */
+  /** Abre o editor de nota; `onSaved` decide o que fazer com a nota (e os erros que sobraram) confirmada. */
   function openEditor(
     anchor: DOMRect,
     initial: string | undefined,
     errors: PageError[] | Promise<PageError[]> | undefined,
-    variants: VariantCount,
-    onSaved: (note: string, errors: PageError[] | undefined, variants: VariantCount) => void,
+    onSaved: (note: string, errors: PageError[] | undefined) => void,
   ) {
     editor?.close()
     state = 'editing'
@@ -138,15 +135,13 @@ export function createController(deps: ControllerDeps = {}) {
       anchor,
       initial,
       errors,
-      // VARV-01: o seletor só aparece com a Ponte conectada; sem ele vale o valor inicial.
-      variants: bridgeStatus.state === 'connected' ? variants : undefined,
       onCancel() {
         editor = null
         if (state === 'editing') state = 'active'
       },
-      onSave(note, kept, n) {
+      onSave(note, kept) {
         editor = null
-        onSaved(note, kept, n ?? variants)
+        onSaved(note, kept)
       },
     })
   }
@@ -157,7 +152,7 @@ export function createController(deps: ControllerDeps = {}) {
     if (raioX.pick()) return
     overlay.highlight(el)
     // Pedido no clique (não no Enter): o editor mostra os erros para o dev remover (ERRO-04).
-    openEditor(el.getBoundingClientRect(), undefined, recentErrors(), defaultVariants, (note, errors, n) => void save(el, note, errors, n))
+    openEditor(el.getBoundingClientRect(), undefined, recentErrors(), (note, errors) => void save(el, note, errors))
   }
 
   /** Uma nota pré-preenchida (editável) para vários elementos: um print por elemento ao salvar (Raio-X). */
@@ -167,20 +162,19 @@ export function createController(deps: ControllerDeps = {}) {
     first.scrollIntoView({ block: 'center', inline: 'nearest' })
     overlay.highlight(first)
     // Os erros do momento valem para o lote todo, como numa anotação comum (ERRO-03/ERRO-04).
-    openEditor(first.getBoundingClientRect(), note, recentErrors(), defaultVariants, async (final, errors, n) => {
+    openEditor(first.getBoundingClientRect(), note, recentErrors(), async (final, errors) => {
       for (const t of targets) {
         if (state === 'inactive') break
-        if (t.isConnected) await save(t, final, errors, n)
+        if (t.isConnected) await save(t, final, errors)
       }
     })
   }
 
-  async function save(el: Element, note: string, errors: PageError[] | undefined, variants: VariantCount) {
+  async function save(el: Element, note: string, errors: PageError[] | undefined) {
     state = 'capturing'
     overlay.hide()
     try {
-      // QTDE-04: 1 é o valor de quando o campo falta; só grava acima disso.
-      store.add({ ...(await capture(el, note, captureCfg)), ...(errors && { errors }), ...(variants > 1 && { variantCount: variants }) }, el)
+      store.add({ ...(await capture(el, note, captureCfg)), ...(errors && { errors }) }, el)
     } catch {
       showToast(ui, 'Falha ao anotar')
     } finally {
@@ -238,8 +232,8 @@ export function createController(deps: ControllerDeps = {}) {
       const a = store.get(id)
       if (!a || state !== 'active') return
       const anchor = resolveAnnotation(store, id)?.getBoundingClientRect() ?? new DOMRect(Math.max(8, innerWidth - 680), 80, 0, 0)
-      openEditor(anchor, a.note, a.errors ?? [], a.variantCount ?? 1, (note, errors, n) => {
-        store.update(id, { note, errors, variantCount: n > 1 ? n : undefined }) // QTDE-04: 1 = campo ausente
+      openEditor(anchor, a.note, a.errors ?? [], (note, errors) => {
+        store.update(id, { note, errors }) // VARV-01: o variantCount legado fica como está
         if (state === 'editing') state = 'active'
       })
     },
@@ -345,17 +339,11 @@ export function createController(deps: ControllerDeps = {}) {
     showToast(ui, 'A Ponte não está conectada.', 8000, { label: 'Copiar pedido', run: () => void copyRequest(known) })
   }
 
-  /** Regra do scanner (SCAN-01/02) para um pedido do Claude aceito pela aba: `get` liga; resolveu, ou o Seletor/Destaque assume, desliga. */
-  function onSignal(op: string, id: string) {
-    switch (op) {
-      case 'get':
-        return scanner.start(id)
-      case 'resolve':
-      case 'highlight':
-      case 'preview':
-      case 'variants':
-        return scanner.stop(id)
-    }
+  /** Scanner segue o estado do Claude (SCAN-01/02/04/06): trabalhando varre, aguardando mostra a pergunta, parado apaga. */
+  const onSignal: NonNullable<BridgeLinkDeps['onSignal']> = (id, { state, message }) => {
+    if (state === 'trabalhando') scanner.start(id)
+    else if (state === 'aguardando') scanner.wait(id, message)
+    else scanner.stop(id)
   }
 
   /** Prévia do Claude (PREV-01/04): não grava nada na anotação; o selo Prévia segue o `onChange` da folha (PREV-05). */
@@ -363,7 +351,7 @@ export function createController(deps: ControllerDeps = {}) {
 
   /** Rodada de variantes (VARI-01, HIST-01): o desfecho, qualquer que seja, fica na anotação (e o Painel redesenha). */
   const onVariants: BridgeLinkDeps['onVariants'] = async (target, { id, variants }) => {
-    const requested = store.get(id)?.variantCount ?? 1
+    const requested = requestedOf(id)
     const outcome = await picker.variants(target, { variants, requested, annotationId: id })
     store.addRound(id, { requested, variants, outcome })
     return outcome
@@ -375,7 +363,7 @@ export function createController(deps: ControllerDeps = {}) {
     panel.autoCollapse(isMobile())
     focusPendingAfterNavigation() // reativado após navegar por uma anotação: refoca o elemento
     void profile.load().then(applyProfile, () => {})
-    bridgeLink = createBridgeLink({ ...bridgeDefaults, onHighlight: askHighlight.ask, onPreview, onVariants, onStatus, onSignal, ...deps.bridge, store })
+    bridgeLink = createBridgeLink({ ...bridgeDefaults, onHighlight: askHighlight.ask, onPreview, onVariants, onStatus, onSignal, requested: requestedOf, ...deps.bridge, store })
     teardown = [
       () => {
         askHighlight.dismiss() // responde `dispensado` antes de desligar a ponte

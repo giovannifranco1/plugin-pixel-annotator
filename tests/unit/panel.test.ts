@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
 import { createPanel, type PanelActions } from '@/entrypoints/annotator.content/ui/panel'
 import { createPreviewSheet } from '@/entrypoints/annotator.content/preview-sheet'
+import { STYLES } from '@/entrypoints/annotator.content/ui/styles'
 import { createStore, type AnnotationStore } from '@/lib/store'
 import { draft } from './fixtures/annotations'
 
@@ -114,7 +115,7 @@ describe('panel', () => {
     menuItem('Exportar .zip').click()
     expect(actions.onExportZip).toHaveBeenCalled()
     expect($('.pxa-menu')!.hidden).toBe(true) // escolher um item fecha o menu
-    expect(Array.from($('footer')!.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['Mandar abertas', 'Limpar tudo', 'Copiar markdown'])
+    expect(Array.from($('footer')!.querySelectorAll('button')).map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(['Limpar tudo', 'Mandar as anotações abertas pro Claude', 'Copiar markdown'])
     expect($('footer .pxa-primary')!.textContent).toBe('Copiar markdown')
   })
 
@@ -503,8 +504,15 @@ describe('panel: Mandar pro Claude, scanner e conexão', () => {
     expect($$('li.pxa-item .pxa-item-send')).toHaveLength(2)
   })
 
-  test('ENVI-02 Mandar abertas no rodapé manda só as não Resolvidas; desabilitado sem nenhuma aberta', () => {
-    const open = () => button('Mandar abertas')
+  test('ENVI-02 rodapé: botão só ícone, entre Limpar tudo e Copiar markdown, manda só as não Resolvidas; desabilitado sem nenhuma aberta', () => {
+    const open = () => $<HTMLButtonElement>('footer .pxa-send-open')!
+    expect(open().textContent).toBe('') // só o ícone pixel
+    expect(open().querySelector('svg')).not.toBeNull()
+    expect(open().title).toBe('Mandar as anotações abertas pro Claude')
+    expect(open().getAttribute('aria-label')).toBe('Mandar as anotações abertas pro Claude')
+    expect(open().previousElementSibling!.textContent).toBe('Limpar tudo')
+    expect(open().nextElementSibling!.textContent).toBe('Copiar markdown')
+    expect(STYLES).not.toMatch(/\.pxa-send-open \{[^}]*100%/) // sem a linha inteira
     expect(open().disabled).toBe(true)
     const a = store.add(draft())
     const b = store.add(draft())
@@ -518,21 +526,46 @@ describe('panel: Mandar pro Claude, scanner e conexão', () => {
     expect(open().disabled).toBe(true)
   })
 
-  test('SCAN-01 item com o scanner ligado mostra "Claude trabalhando…"; × para', () => {
+  /** Painel com um scanner falso: `scans` é o estado por id; `notify` redesenha. */
+  function withScanner() {
     ui.host.remove()
     ui = createHost()
     store = createStore()
-    const working = new Set<string>()
+    const scans = new Map<string, { waiting: boolean; label: string }>()
     let notify = () => {}
-    const onStopWorking = vi.fn((id: string) => { working.delete(id); notify() })
-    panel = createPanel(ui, store, { ...actions, working: { has: (id) => working.has(id), onChange: (fn) => { notify = fn } }, onStopWorking })
+    const onStopWorking = vi.fn((id: string) => { scans.delete(id); notify() })
+    panel = createPanel(ui, store, { ...actions, working: { state: (id) => scans.get(id), onChange: (fn) => { notify = fn } }, onStopWorking })
     panel.show()
+    return { scans, notify: () => notify(), onStopWorking }
+  }
+
+  test('SCAN-01 item com o scanner ligado mostra "Claude trabalhando…"; × para', () => {
+    const { scans, notify, onStopWorking } = withScanner()
     const a = store.add(draft())
     expect($('.pxa-item-working')).toBeNull()
-    working.add(a.id)
+    scans.set(a.id, { waiting: false, label: 'Claude trabalhando…' })
     notify()
     const row = $(`li[data-id="${a.id}"] .pxa-item-working`)!
     expect(row.textContent).toContain('Claude trabalhando…')
+    row.querySelector<HTMLButtonElement>('button')!.click()
+    expect(onStopWorking).toHaveBeenCalledWith(a.id)
+    expect($('.pxa-item-working')).toBeNull()
+  })
+
+  test('SCAN-04 item aguardando mostra "Claude perguntou: …" como texto, cortado com o texto inteiro no title; × apaga', () => {
+    const { scans, notify, onStopWorking } = withScanner()
+    const a = store.add(draft())
+    const label = `Claude perguntou: <i>qual</i> ${'cor '.repeat(60)}?`
+    scans.set(a.id, { waiting: true, label })
+    notify()
+    const row = $(`li[data-id="${a.id}"] .pxa-item-working`)!
+    expect(row.classList.contains('pxa-item-working--waiting')).toBe(true)
+    const span = row.querySelector('span')!
+    expect(span.textContent).toBe(label)
+    expect(span.querySelector('i')).toBeNull()
+    expect(span.title).toBe(label)
+    expect(STYLES).toMatch(/\.pxa-item-working > span \{[^}]*text-overflow: ellipsis/)
+    expect(STYLES).toMatch(/\.pxa-item-working--waiting > span \{[^}]*var\(--pxa-wait\)[^}]*animation: none/)
     row.querySelector<HTMLButtonElement>('button')!.click()
     expect(onStopWorking).toHaveBeenCalledWith(a.id)
     expect($('.pxa-item-working')).toBeNull()

@@ -49,7 +49,7 @@ export interface Annotation {
   drawing?: Drawing // DESE-03; `shot` continua sendo o original
   importedFrom?: ImportedFrom // IMPO-03
   resolution?: { summary: string; at: string } // RESO-01; ausente = aberta
-  variantCount?: VariantCount // QTDE-01; ausente = 1 (QTDE-04)
+  variantCount?: VariantCount // legado (QTDE-01, substituído por VARV-01): só vem de pxa.json/IndexedDB antigos; ausente = Variantes padrão
   variantRounds?: VariantRound[] // HIST-01; só com ≥1 Rodada
 }
 

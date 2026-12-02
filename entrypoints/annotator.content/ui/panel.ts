@@ -7,6 +7,7 @@ import { locate } from '@/lib/resolve'
 import { formatDateTime, outcomeText, roundSummary } from '@/lib/markdown'
 import type { VariantRound } from '@/lib/types'
 import type { KeptPreview, PreviewSheet } from '../preview-sheet'
+import type { ScanState } from './scanner'
 import type { BridgeStatus } from '@/lib/messages'
 import { toneOf } from '@/lib/bridge-client'
 
@@ -29,8 +30,8 @@ export interface PanelActions {
   onRemovePreview?(): void
   /** Mandar pro Claude (ENVI-02): um item ou as abertas do rodapé. */
   onSend(ids: string[]): void
-  /** Scanner "Claude trabalhando" (SCAN-01): o Painel lê a cada redesenho e redesenha quando muda. */
-  working?: { has(id: string): boolean; onChange(fn: () => void): unknown }
+  /** Scanner "Claude trabalhando" (SCAN-01/04): o Painel lê a cada redesenho e redesenha quando muda. */
+  working?: { state(id: string): ScanState | undefined; onChange(fn: () => void): unknown }
   /** × do selo de trabalho no item (SCAN-02). */
   onStopWorking?(id: string): void
 }
@@ -52,6 +53,8 @@ export interface MenuTool {
 }
 
 const NOTE_PREVIEW = 60
+/** ENVI-02: botão só ícone no rodapé, à esquerda de Copiar markdown. */
+const SEND_OPEN = 'Mandar as anotações abertas pro Claude'
 
 /** Painel estilo quest log (PAIN-01..05, EXPO-05). */
 /** `tools`: ferramentas liga/desliga no topo do menu de ações, separadas das ações por uma linha. */
@@ -250,9 +253,11 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     }
     const empty = count === 0
     const open = store.list().filter((a) => !a.resolution).map((a) => a.id)
+    const sendOpen = el('button', { type: 'button', className: 'pxa-send-open', title: SEND_OPEN, disabled: open.length === 0, onclick: () => actions.onSend(open) }, pixelIcon(SEND))
+    sendOpen.setAttribute('aria-label', SEND_OPEN)
     footer.replaceChildren(
-      el('button', { type: 'button', className: 'pxa-send-open', title: 'Mandar pro Claude as anotações não Resolvidas', disabled: open.length === 0, onclick: () => actions.onSend(open) }, pixelIcon(SEND), 'Mandar abertas'),
       el('button', { type: 'button', textContent: 'Limpar tudo', disabled: empty, onclick: () => { confirming = true; render() } }),
+      sendOpen,
       el('button', { type: 'button', className: 'pxa-primary', textContent: 'Copiar markdown', disabled: empty, onclick: () => actions.onCopyMarkdown() }),
     )
   }
@@ -285,7 +290,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     const send = el('button', { type: 'button', className: 'pxa-icon pxa-item-send', title: 'Mandar pro Claude', onclick: () => actions.onSend([a.id]) }, pixelIcon(SEND))
     send.setAttribute('aria-label', `Mandar a anotação ${a.number} pro Claude`)
     const below = [
-      ...(actions.working?.has(a.id) ? [workingRow(a)] : []),
+      ...workingRow(a),
       ...(kept?.annotationId === a.id ? [previewRow(kept.label, 'pxa-item-preview')] : []),
       ...(a.variantRounds?.length ? [variantsBlock(a.variantRounds)] : []),
     ]
@@ -294,12 +299,14 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     return li
   }
 
-  /** Selo "Claude trabalhando…" do scanner (SCAN-01), com × para parar (SCAN-02). */
+  /** Selo do scanner (SCAN-01) ou "Claude perguntou: …" (SCAN-04), com × para apagar (SCAN-02/06). */
   function workingRow(a: Item) {
+    const scan = actions.working?.state(a.id)
+    if (!scan) return []
     const stop = el('button', { type: 'button', textContent: '×', title: 'Esconder o scanner', onclick: () => actions.onStopWorking?.(a.id) })
     stop.setAttribute('aria-label', `Esconder o scanner da anotação ${a.number}`)
-    const badge = el('span', { textContent: 'Claude trabalhando…' })
-    return el('div', { className: 'pxa-item-working' }, badge, stop)
+    const badge = el('span', { textContent: scan.label, title: scan.label }) // texto, nunca HTML; o title leva o texto inteiro
+    return [el('div', { className: scan.waiting ? 'pxa-item-working pxa-item-working--waiting' : 'pxa-item-working' }, badge, stop)]
   }
 
   /** Selo **Prévia** com `what` (rótulo ou seletor) e o botão Remover prévia (PREV-05). */
