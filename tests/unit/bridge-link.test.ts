@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createBridgeLink, type BridgeLink, type BridgeLinkDeps, type MessageListener } from '@/entrypoints/annotator.content/bridge-link'
 import { createStore } from '@/lib/store'
-import { KEEPALIVE_MS } from '@/lib/bridge-protocol'
+import { KEEPALIVE_MS, NOT_FOUND_ELEMENT } from '@/lib/bridge-protocol'
+import { LABEL_MAX, MESSAGE_MAX, WHY_MAX } from '@/lib/css-guard'
 import type { BridgeReqResponse, PxaMessage } from '@/lib/messages'
 import { draft } from './fixtures/annotations'
 
@@ -36,6 +37,8 @@ function setup(over: Partial<BridgeLinkDeps> = {}) {
       return () => { if (listener === l) listener = null }
     },
     onHighlight: async () => 'sim',
+    onPreview: async () => 'manter',
+    onVariants: async () => ({ kind: 'nenhuma' }),
     now: () => 1000,
     ...over,
   })
@@ -239,6 +242,105 @@ describe('bridge-link', () => {
     links.splice(0).forEach((l) => l.destroy())
     setup({ onHighlight: () => Promise.reject(new Error('not-implemented')) })
     expect(await request('highlight', {})).toEqual({ ok: false, error: 'not-implemented' })
+  })
+
+  test('PREV-01 preview por id acha o elemento da anotação e delega a onPreview com o alvo', async () => {
+    document.body.innerHTML = '<button id="alvo">Salvar</button>'
+    const store = createStore()
+    const a = store.add(draft({ selector: '#alvo', pathname: location.pathname }))
+    const onPreview = vi.fn(async () => 'manter' as const)
+    setup({ store, onPreview })
+    const res = await request('preview', { css: '#alvo { color: red }', message: 'mais forte', id: a.id })
+    expect(res).toEqual({ ok: true, data: 'manter' })
+    expect(onPreview).toHaveBeenCalledWith(document.getElementById('alvo'), { css: '#alvo { color: red }', message: 'mais forte', annotationId: a.id })
+  })
+
+  test('PREV-01 preview por seletor; sem elemento → not-found-element; seletor inválido → bad-selector; UI do PxA não conta', async () => {
+    document.body.innerHTML = '<p class="x">a</p><div data-pxa-ignore><i class="y"></i></div>'
+    const onPreview = vi.fn(async () => 'desfazer' as const)
+    setup({ onPreview })
+    expect(await request('preview', { css: 'p { color: red }', message: 'm', selector: 'p.x' })).toEqual({ ok: true, data: 'desfazer' })
+    expect(onPreview).toHaveBeenCalledWith(document.querySelector('p.x'), { css: 'p { color: red }', message: 'm', selector: 'p.x' })
+    onPreview.mockClear()
+    expect(await request('preview', { css: 'p{}', message: 'm', selector: '.nada' })).toEqual({ ok: false, error: NOT_FOUND_ELEMENT })
+    expect(await request('preview', { css: 'p{}', message: 'm', selector: 'p[' })).toEqual({ ok: false, error: 'bad-selector' })
+    expect(await request('preview', { css: 'p{}', message: 'm', selector: 'i.y' })).toEqual({ ok: false, error: NOT_FOUND_ELEMENT })
+    expect(onPreview).not.toHaveBeenCalled()
+  })
+
+  test('PREV-01 preview com id inexistente → not-found; elemento da anotação ausente → not-found-element', async () => {
+    document.body.innerHTML = ''
+    const store = createStore()
+    const a = store.add(draft({ selector: '#sumiu', pathname: location.pathname }))
+    const onPreview = vi.fn(async () => 'manter' as const)
+    setup({ store, onPreview })
+    expect(await request('preview', { css: 'p{}', message: 'm', id: 'nao-existe' })).toEqual({ ok: false, error: 'not-found' })
+    expect(await request('preview', { css: 'p{}', message: 'm', id: a.id })).toEqual({ ok: false, error: NOT_FOUND_ELEMENT })
+    expect(onPreview).not.toHaveBeenCalled()
+  })
+
+  test('PREV-01 preview com args malformados → bad-args (sem alvo, sem css, mensagem longa demais)', async () => {
+    document.body.innerHTML = '<p>a</p>'
+    const onPreview = vi.fn(async () => 'manter' as const)
+    setup({ onPreview })
+    for (const args of [
+      null,
+      { css: 'p{}', message: 'm' },
+      { message: 'm', selector: 'p' },
+      { css: 'p{}', selector: 'p' },
+      { css: 'p{}', message: 'x'.repeat(MESSAGE_MAX + 1), selector: 'p' },
+    ]) expect(await request('preview', args)).toEqual({ ok: false, error: 'bad-args' })
+    expect(onPreview).not.toHaveBeenCalled()
+  })
+
+  test('SEGC-01 preview e variants recusam CSS com @import ou url() externo; nada é aplicado', async () => {
+    document.body.innerHTML = '<button id="alvo">Salvar</button>'
+    const store = createStore()
+    const a = store.add(draft({ selector: '#alvo', pathname: location.pathname }))
+    const onPreview = vi.fn(async () => 'manter' as const)
+    const onVariants = vi.fn(async () => ({ kind: 'nenhuma' as const }))
+    setup({ store, onPreview, onVariants })
+    expect(await request('preview', { css: '@import "x.css";', message: 'm', selector: '#alvo' })).toEqual({ ok: false, error: 'bad-css:import' })
+    const variants = [
+      { label: 'A', why: 'a', css: 'p { color: red }' },
+      { label: 'B', why: 'b', css: 'p { background: url(https://x.y/i.png) }' },
+    ]
+    expect(await request('variants', { id: a.id, variants })).toEqual({ ok: false, error: 'bad-css:url' })
+    expect(onPreview).not.toHaveBeenCalled()
+    expect(onVariants).not.toHaveBeenCalled()
+  })
+
+  test('VARI-06 variants valida as variantes e delega a onVariants com o elemento e só label/why/css', async () => {
+    document.body.innerHTML = '<button id="alvo">Salvar</button>'
+    const store = createStore()
+    const a = store.add(draft({ selector: '#alvo', pathname: location.pathname }))
+    const answer = { kind: 'escolhida' as const, index: 1, label: 'B', css: 'p{}' }
+    const onVariants = vi.fn(async () => answer)
+    setup({ store, onVariants })
+    const v = (label: string, extra = {}) => ({ label, why: `porque ${label}`, css: `#alvo { color: ${label} }`, ...extra })
+    expect(await request('variants', { id: a.id, variants: [v('red', { html: '<b>' }), v('blue')] })).toEqual({ ok: true, data: answer })
+    expect(onVariants).toHaveBeenCalledWith(document.getElementById('alvo'), { id: a.id, variants: [v('red'), v('blue')] })
+  })
+
+  test('VARI-06 variants: id desconhecido → not-found; elemento ausente → not-found-element; formato ruim → bad-args', async () => {
+    document.body.innerHTML = ''
+    const store = createStore()
+    const a = store.add(draft({ selector: '#sumiu', pathname: location.pathname }))
+    const onVariants = vi.fn(async () => ({ kind: 'nenhuma' as const }))
+    setup({ store, onVariants })
+    const ok = [{ label: 'A', why: 'a', css: 'p{}' }]
+    expect(await request('variants', { id: 'nao-existe', variants: ok })).toEqual({ ok: false, error: 'not-found' })
+    expect(await request('variants', { id: a.id, variants: ok })).toEqual({ ok: false, error: NOT_FOUND_ELEMENT })
+    for (const variants of [
+      [],
+      Array.from({ length: 5 }, () => ok[0]),
+      'x',
+      [{ label: 'A', why: 'a' }],
+      [{ label: 'x'.repeat(LABEL_MAX + 1), why: 'a', css: 'p{}' }],
+      [{ label: 'A', why: 'x'.repeat(WHY_MAX + 1), css: 'p{}' }],
+    ]) expect(await request('variants', { id: a.id, variants })).toEqual({ ok: false, error: 'bad-args' })
+    expect(await request('variants', { variants: ok })).toEqual({ ok: false, error: 'bad-args' })
+    expect(onVariants).not.toHaveBeenCalled()
   })
 
   test('ignora mensagens que não são bridge-req (outro listener responde)', () => {

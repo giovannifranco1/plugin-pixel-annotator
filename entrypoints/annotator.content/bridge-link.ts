@@ -1,6 +1,9 @@
 import type { AnnotationStore } from '@/lib/store'
 import type { BridgePingResponse, BridgeReqResponse, PxaMessage } from '@/lib/messages'
-import { isRecord, KEEPALIVE_MS, toBridgeAnnotation } from '@/lib/bridge-protocol'
+import { isRecord, KEEPALIVE_MS, toBridgeAnnotation, type PreviewAnswer, type VariantsAnswer } from '@/lib/bridge-protocol'
+import { checkPreviewCss, LABEL_MAX, MESSAGE_MAX, WHY_MAX } from '@/lib/css-guard'
+import { findTarget, type TargetRef } from '@/lib/resolve'
+import { isVariant, MAX_VARIANTS, type Variant } from '@/lib/types'
 import { displayShot } from '@/lib/export-names'
 import { ownBytes } from '@/lib/import'
 import { section, type PrintMode } from '@/lib/markdown'
@@ -26,10 +29,27 @@ export interface BridgeLinkDeps {
   listen: (listener: MessageListener) => () => void
   /** Destaque (T13): devolve a resposta do dev. */
   onHighlight: (args: unknown) => Promise<string>
+  /** Prévia (PREV-01): args já validados e o elemento já achado. */
+  onPreview: (target: Element, args: PreviewRequest) => Promise<PreviewAnswer>
+  /** Variantes (VARI-01): args já validados e o elemento da anotação já achado. */
+  onVariants: (target: Element, args: VariantsRequest) => Promise<VariantsAnswer>
   now?: () => number
   /** Reduz o print pela metade (canvas); injetado porque o happy-dom não tem canvas. */
   shrink?: (png: Blob) => Promise<Blob>
   maxImageBytes?: number
+}
+
+/** `preview` validado: um alvo só (`annotationId` vence `selector`). */
+export interface PreviewRequest {
+  css: string
+  message: string
+  annotationId?: string
+  selector?: string
+}
+/** `variants` validado: 1 a 4 variantes, só `label`/`why`/`css`. */
+export interface VariantsRequest {
+  id: string
+  variants: Variant[]
 }
 
 export interface BridgeLink {
@@ -75,6 +95,36 @@ export async function shrinkByHalf(png: Blob): Promise<Blob> {
 }
 
 const idOf = (args: unknown): string | null => (isRecord(args) && typeof args.id === 'string' ? args.id : null)
+
+// Erros de `preview`/`variants` são lançados com o código como mensagem: o listener vira `{ ok: false, error }`.
+
+/** SEGC-01: a aba valida de novo (outro cliente pode falar com a Ponte). Erro `bad-css:<motivo>`. */
+function assertCss(css: string) {
+  const check = checkPreviewCss(css)
+  if (!check.ok) throw new Error(`bad-css:${check.reason}`)
+}
+
+function parsePreview(args: unknown): PreviewRequest {
+  if (!isRecord(args) || typeof args.css !== 'string' || typeof args.message !== 'string') throw new Error('bad-args')
+  if (!args.message || args.message.length > MESSAGE_MAX) throw new Error('bad-args')
+  const base = { css: args.css, message: args.message }
+  if (typeof args.id === 'string' && args.id) return { ...base, annotationId: args.id }
+  if (typeof args.selector === 'string' && args.selector) return { ...base, selector: args.selector }
+  throw new Error('bad-args')
+}
+
+const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max
+
+function parseVariants(args: unknown): VariantsRequest {
+  const id = idOf(args)
+  const list = isRecord(args) ? args.variants : undefined
+  if (id === null || !Array.isArray(list) || list.length < 1 || list.length > MAX_VARIANTS) throw new Error('bad-args')
+  const variants = list.map((v): Variant => {
+    if (!isVariant(v) || !text(v.label, LABEL_MAX) || !text(v.why, WHY_MAX)) throw new Error('bad-args')
+    return { label: v.label, why: v.why, css: v.css }
+  })
+  return { id, variants }
+}
 
 /**
  * Ligação do annotator com o background na Ponte MCP (LER-02..07, RESO-01/03). Existe só com o modo
@@ -172,6 +222,27 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
     return { ok: true, data }
   }
 
+  /** Elemento do alvo (o mesmo `findTarget` do Destaque); a falha vira o código da ponte. */
+  function targetOf(t: TargetRef): Element {
+    const found = findTarget(store, t)
+    if (found instanceof Element) return found
+    throw new Error(found)
+  }
+
+  async function preview(args: unknown): Promise<BridgeReqResponse> {
+    const req = parsePreview(args)
+    assertCss(req.css)
+    const target = targetOf(req.annotationId !== undefined ? { id: req.annotationId } : { selector: req.selector! })
+    return { ok: true, data: await deps.onPreview(target, req) }
+  }
+
+  async function variants(args: unknown): Promise<BridgeReqResponse> {
+    const req = parseVariants(args)
+    for (const v of req.variants) assertCss(v.css)
+    const target = targetOf({ id: req.id })
+    return { ok: true, data: await deps.onVariants(target, req) }
+  }
+
   async function handle(op: string, args: unknown): Promise<BridgeReqResponse> {
     switch (op) {
       case 'get':
@@ -191,6 +262,10 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
       }
       case 'highlight':
         return { ok: true, data: await deps.onHighlight(args) }
+      case 'preview':
+        return preview(args)
+      case 'variants':
+        return variants(args)
       default:
         return { ok: false, error: 'bad-op' }
     }

@@ -285,4 +285,68 @@ ${SETTINGS_CSS}
 .pxa-ask-msg { margin: 0; padding: 0 8px; max-height: 40vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .pxa-ask footer { display: flex; justify-content: flex-end; gap: 6px; padding: 0 8px; }
 .pxa-ask .pxa-primary { background: var(--pxa-primary); color: var(--pxa-on-accent); }
+/* Seletor de variantes (feature 2026-12-02-mcp-variantes): janela .pxa-window, cartões "escolha seu power-up". */
+.pxa-variants { z-index: 5; width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); }
+.pxa-variants > header { align-items: center; }
+.pxa-variants-title { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: 1px; }
+.pxa-variants-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 8px; padding: 8px; }
+.pxa-variant-asked { margin: 0; padding: 2px 6px; justify-self: start; background: var(--pxa-hover); border: 2px dashed var(--pxa-accent); font-weight: 700; }
+.pxa-variant-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.pxa-variant-card {
+  position: relative; display: grid; grid-template-columns: auto 1fr; align-content: start; gap: 2px 8px;
+  padding: 6px 8px; text-align: left; background: var(--pxa-surface);
+  border: 2px solid var(--pxa-ink); box-shadow: 3px 3px 0 var(--pxa-ink);
+}
+.pxa-variant-letter {
+  grid-row: span 2; display: grid; place-items: center; width: 22px; height: 22px;
+  background: var(--pxa-head-bg); color: var(--pxa-head-fg); font-weight: 700;
+}
+.pxa-variant-label { overflow-wrap: anywhere; }
+.pxa-variant-why { grid-column: 2; color: var(--pxa-muted); overflow-wrap: anywhere; white-space: pre-wrap; }
+.pxa-variant-msg { margin: 0; align-self: center; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.pxa-variant-card[aria-pressed="true"] { background: var(--pxa-tint); border-color: var(--pxa-primary); box-shadow: 3px 3px 0 var(--pxa-primary), 0 0 0 2px var(--pxa-ink); }
+.pxa-variant-card[aria-pressed="true"] .pxa-variant-letter { background: var(--pxa-primary); color: var(--pxa-on-accent); animation: pxa-blink-bg 1s steps(1, end) infinite; }
+@keyframes pxa-blink-bg { 50% { background: var(--pxa-accent); } }
+@media (prefers-reduced-motion: reduce) { .pxa-variant-card[aria-pressed="true"] .pxa-variant-letter { animation: none; } }
+.pxa-variant-hint { margin: 0; color: var(--pxa-muted); }
+.pxa-variant-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pxa-variants .pxa-primary { background: var(--pxa-primary); color: var(--pxa-on-accent); }
+.pxa-variant-original[aria-pressed="true"] { background: var(--pxa-hover); outline: 2px dashed var(--pxa-accent); outline-offset: 1px; }
+.pxa-variant-compose { display: grid; gap: 6px; }
+.pxa-variant-compose[hidden] { display: none; }
+.pxa-variant-compose textarea {
+  resize: vertical; min-height: 56px; padding: 6px;
+  font: inherit; color: var(--pxa-ink); background: var(--pxa-surface); border: 2px solid var(--pxa-ink); outline: none;
+}
+.pxa-variant-compose textarea:focus { border-color: var(--pxa-accent); }
+.pxa-variant-compose button { justify-self: end; }
+/* Variantes no editor de nota (QTDE-01): segmentado [1][2][3][4]. */
+.pxa-variant-count { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.pxa-segmented { display: inline-flex; }
+.pxa-segmented button { min-width: 26px; padding: 2px 6px; margin-right: -2px; box-shadow: none; }
+.pxa-segmented button:last-child { margin-right: 0; box-shadow: 2px 2px 0 var(--pxa-ink); }
+.pxa-segmented button[aria-pressed="true"] { position: relative; background: var(--pxa-primary); color: var(--pxa-on-accent); font-weight: 700; }
+.pxa-segmented button:active:not(:disabled) { transform: none; }
+/* Painel: Prévia mantida (PREV-05) e rodadas de variantes (HIST-02). */
+.pxa-item { flex-wrap: wrap; }
+.pxa-item-preview, .pxa-item-variants { flex: 1 0 100%; min-width: 0; }
+.pxa-item-preview, .pxa-preview-bar { display: flex; align-items: center; gap: 6px; }
+.pxa-preview-bar { padding: 4px 8px; background: var(--pxa-tint); border-bottom: 2px solid var(--pxa-ink); }
+.pxa-panel.pxa-collapsed .pxa-preview-slot { display: none; }
+.pxa-preview-badge {
+  flex: none; padding: 0 4px; background: var(--pxa-accent); color: var(--pxa-on-accent);
+  border: 2px solid var(--pxa-ink); font-weight: 700; text-transform: uppercase; letter-spacing: .5px;
+}
+.pxa-preview-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pxa-item-preview button, .pxa-preview-bar button { flex: none; padding: 1px 6px; box-shadow: none; }
+.pxa-item-variants-line { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.pxa-item-variants details { margin-top: 2px; }
+.pxa-item-variants summary { cursor: pointer; color: var(--pxa-muted); }
+.pxa-item-variants summary:focus-visible { outline: 2px dashed var(--pxa-accent); outline-offset: 2px; }
+.pxa-item-variants ol, .pxa-item-variants ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.pxa-round { padding: 4px 0 4px 6px; border-left: 2px solid var(--pxa-rule); margin-bottom: 4px; }
+.pxa-round-head { display: block; font-weight: 700; }
+.pxa-round-mix { display: block; font-style: italic; overflow-wrap: anywhere; quotes: none; }
+.pxa-round li { overflow-wrap: anywhere; color: var(--pxa-muted); }
+.pxa-round li.pxa-round-chosen { color: var(--pxa-ink); font-weight: 700; }
 `

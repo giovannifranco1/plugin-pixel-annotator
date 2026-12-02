@@ -28,6 +28,9 @@ import { createProfileStorage, type ProfileStorage } from '@/lib/profile-storage
 import { showToast } from './ui/toast'
 import { createBridgeLink, type BridgeLink, type BridgeLinkDeps } from './bridge-link'
 import { createAskHighlight } from './ui/ask-highlight'
+import { createPreviewSheet } from './preview-sheet'
+import { createVariantPicker } from './ui/variant-picker'
+import type { VariantCount } from '@/lib/types'
 
 export type ControllerState = 'inactive' | 'active' | 'editing' | 'capturing' | 'presenting'
 
@@ -48,7 +51,7 @@ export interface ControllerDeps {
   bridge?: Partial<Omit<BridgeLinkDeps, 'store'>>
 }
 
-const bridgeDefaults: Omit<BridgeLinkDeps, 'store' | 'onHighlight'> = {
+const bridgeDefaults: Omit<BridgeLinkDeps, 'store' | 'onHighlight' | 'onPreview' | 'onVariants'> = {
   send: (msg) => browser.runtime.sendMessage(msg),
   listen(listener) {
     browser.runtime.onMessage.addListener(listener)
@@ -79,9 +82,18 @@ export function createController(deps: ControllerDeps = {}) {
   const overlay = createOverlay(ui)
   const markers = createMarkers(ui, store)
   const askHighlight = createAskHighlight(ui, store)
+  /** Uma Prévia por aba (PREV-05) e o Seletor de variantes que a aplica (PREV-01, VARI-01). */
+  const previewSheet = createPreviewSheet()
+  const picker = createVariantPicker(ui, previewSheet)
   const requestErrors = deps.errors ?? probeErrors
   /** Captura do Perfil (CAPT-01/02): lida na ativação e atualizada por onChange, sem ler o storage a cada clique. */
   let captureCfg: Profile['capture'] = defaultProfile().capture
+  /** Variantes padrão do Perfil (QTDE-02): valor inicial do seletor numa anotação nova. */
+  let defaultVariants: VariantCount = defaultProfile().claude.variants
+  const applyProfile = (p: Profile) => {
+    captureCfg = p.capture
+    defaultVariants = p.claude.variants
+  }
   /** Erros do momento, ou `undefined` (editor sem a seção) quando desligados no Perfil. */
   const recentErrors = (): Promise<PageError[]> | undefined =>
     captureCfg.errors ? requestErrors(captureCfg.errorWindowMs).catch(() => []) : undefined
@@ -94,12 +106,16 @@ export function createController(deps: ControllerDeps = {}) {
   /** Aba ligada na Ponte MCP: só existe com o modo ativo (LER-04). */
   let bridgeLink: BridgeLink | null = null
 
-  /** Abre o editor de nota; `onSaved` decide o que fazer com a nota (e os erros que sobraram) confirmada. */
+  /**
+   * Abre o editor de nota; `onSaved` decide o que fazer com a nota (e os erros que sobraram) confirmada.
+   * `variants`: quantidade inicial do seletor (QTDE-01); a marcada volta em `onSaved`.
+   */
   function openEditor(
     anchor: DOMRect,
     initial: string | undefined,
     errors: PageError[] | Promise<PageError[]> | undefined,
-    onSaved: (note: string, errors: PageError[] | undefined) => void,
+    variants: VariantCount,
+    onSaved: (note: string, errors: PageError[] | undefined, variants: VariantCount) => void,
   ) {
     editor?.close()
     state = 'editing'
@@ -107,13 +123,14 @@ export function createController(deps: ControllerDeps = {}) {
       anchor,
       initial,
       errors,
+      variants,
       onCancel() {
         editor = null
         if (state === 'editing') state = 'active'
       },
-      onSave(note, kept) {
+      onSave(note, kept, n) {
         editor = null
-        onSaved(note, kept)
+        onSaved(note, kept, n!) // `variants` foi passado: o editor sempre devolve a quantidade
       },
     })
   }
@@ -124,7 +141,7 @@ export function createController(deps: ControllerDeps = {}) {
     if (raioX.pick()) return
     overlay.highlight(el)
     // Pedido no clique (não no Enter): o editor mostra os erros para o dev remover (ERRO-04).
-    openEditor(el.getBoundingClientRect(), undefined, recentErrors(), (note, errors) => void save(el, note, errors))
+    openEditor(el.getBoundingClientRect(), undefined, recentErrors(), defaultVariants, (note, errors, n) => void save(el, note, errors, n))
   }
 
   /** Uma nota pré-preenchida (editável) para vários elementos: um print por elemento ao salvar (Raio-X). */
@@ -134,19 +151,20 @@ export function createController(deps: ControllerDeps = {}) {
     first.scrollIntoView({ block: 'center', inline: 'nearest' })
     overlay.highlight(first)
     // Os erros do momento valem para o lote todo, como numa anotação comum (ERRO-03/ERRO-04).
-    openEditor(first.getBoundingClientRect(), note, recentErrors(), async (final, errors) => {
+    openEditor(first.getBoundingClientRect(), note, recentErrors(), defaultVariants, async (final, errors, n) => {
       for (const t of targets) {
         if (state === 'inactive') break
-        if (t.isConnected) await save(t, final, errors)
+        if (t.isConnected) await save(t, final, errors, n)
       }
     })
   }
 
-  async function save(el: Element, note: string, errors: PageError[] | undefined) {
+  async function save(el: Element, note: string, errors: PageError[] | undefined, variants: VariantCount) {
     state = 'capturing'
     overlay.hide()
     try {
-      store.add({ ...(await capture(el, note, captureCfg)), ...(errors && { errors }) }, el)
+      // QTDE-04: 1 é o valor de quando o campo falta; só grava acima disso.
+      store.add({ ...(await capture(el, note, captureCfg)), ...(errors && { errors }), ...(variants > 1 && { variantCount: variants }) }, el)
     } catch {
       showToast(ui, 'Falha ao anotar')
     } finally {
@@ -204,8 +222,8 @@ export function createController(deps: ControllerDeps = {}) {
       const a = store.get(id)
       if (!a || state !== 'active') return
       const anchor = resolveAnnotation(store, id)?.getBoundingClientRect() ?? new DOMRect(Math.max(8, innerWidth - 680), 80, 0, 0)
-      openEditor(anchor, a.note, a.errors ?? [], (note, errors) => {
-        store.update(id, { note, errors })
+      openEditor(anchor, a.note, a.errors ?? [], a.variantCount ?? 1, (note, errors, n) => {
+        store.update(id, { note, errors, variantCount: n > 1 ? n : undefined }) // QTDE-04: 1 = campo ausente
         if (state === 'editing') state = 'active'
       })
     },
@@ -221,6 +239,8 @@ export function createController(deps: ControllerDeps = {}) {
       if (store.reopen(id)) bridgeLink?.notifyReopen(id) // RESO-03: o Claude fica sabendo
     },
     onOptions: () => settings.open(), // JANE-01: janela na página; a aba de opções fica de reserva (JANE-06)
+    preview: previewSheet, // PREV-05: o Painel redesenha quando a Prévia mantida muda
+    onRemovePreview: () => previewSheet.clear(),
   }, raioX.tools)
 
   // Um Perfil só para Diversão, Changelog e Configurações: as gravações entram na mesma fila e não se sobrepõem.
@@ -275,20 +295,33 @@ export function createController(deps: ControllerDeps = {}) {
     showToast(ui, `${plural(added, 'anotação importada', 'anotações importadas')}${foreign}`, foreign ? 5000 : 2500)
   }
 
+  /** Prévia do Claude (PREV-01/04): não grava nada na anotação; o selo Prévia segue o `onChange` da folha (PREV-05). */
+  const onPreview: BridgeLinkDeps['onPreview'] = (target, req) => picker.preview(target, req)
+
+  /** Rodada de variantes (VARI-01, HIST-01): o desfecho, qualquer que seja, fica na anotação (e o Painel redesenha). */
+  const onVariants: BridgeLinkDeps['onVariants'] = async (target, { id, variants }) => {
+    const requested = store.get(id)?.variantCount ?? 1
+    const outcome = await picker.variants(target, { variants, requested, annotationId: id })
+    store.addRound(id, { requested, variants, outcome })
+    return outcome
+  }
+
   function activate() {
     state = 'active'
     panel.show()
     panel.autoCollapse(isMobile())
     focusPendingAfterNavigation() // reativado após navegar por uma anotação: refoca o elemento
-    void profile.load().then((p) => { captureCfg = p.capture }, () => {})
-    bridgeLink = createBridgeLink({ ...bridgeDefaults, onHighlight: askHighlight.ask, ...deps.bridge, store })
+    void profile.load().then(applyProfile, () => {})
+    bridgeLink = createBridgeLink({ ...bridgeDefaults, onHighlight: askHighlight.ask, onPreview, onVariants, ...deps.bridge, store })
     teardown = [
       () => {
         askHighlight.dismiss() // responde `dispensado` antes de desligar a ponte
+        picker.dismiss()
+        previewSheet.clear() // PREV-05: a Prévia mantida sai ao desligar
         bridgeLink?.destroy()
         bridgeLink = null
       }, // criado antes do interceptor (usedAt no pointerdown)
-      profile.onChange((p) => { captureCfg = p.capture }),
+      profile.onChange(applyProfile),
       fun.activate(), // antes do interceptor: ele interrompe os eventos na captura em window
       installInterceptor(ui, {
         onHover: (el) => { if (state === 'active') overlay.highlight(el) },
@@ -299,6 +332,7 @@ export function createController(deps: ControllerDeps = {}) {
         // Todas as leituras de layout primeiro, depois todas as escritas: no máximo um layout por frame.
         const writes = [overlay.measure(), markers.measure(), raioX.measure(), askHighlight.measure()]
         for (const write of writes) write()
+        previewSheet.ensure() // a página pode ter reatribuído `adoptedStyleSheets`
       }),
       () => clearTimeout(focusTimer),
       () => clearTimeout(pendingFocusTimer),

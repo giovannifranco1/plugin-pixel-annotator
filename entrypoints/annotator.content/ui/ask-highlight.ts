@@ -3,7 +3,8 @@ import { captureKeys, el } from './dom'
 import { createBoxes } from './boxes'
 import type { AnnotationStore } from '@/lib/store'
 import { HIGHLIGHT_TIMEOUT_MS, isRecord, type HighlightAnswer } from '@/lib/bridge-protocol'
-import { locate } from '@/lib/resolve'
+import { clamp } from '@/lib/format'
+import { findTarget, type TargetRef } from '@/lib/resolve'
 
 export interface AskHighlight {
   /** Abre o Destaque e devolve a resposta do dev. Rejeita `not-found` (DEST-05) ou `bad-args`. */
@@ -28,9 +29,6 @@ function truncate(text: string): string {
   return chars.length <= MAX_MESSAGE_CHARS ? text : `${chars.slice(0, MAX_MESSAGE_CHARS - 1).join('')}…`
 }
 
-const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, max))
-
-type Target = { id: string } | { selector: string }
 
 interface Open {
   target: Element | null
@@ -50,22 +48,15 @@ export function createAskHighlight(ui: UiHost, store: AnnotationStore): AskHighl
   const frame = createBoxes(ui, 'pxa-ask-hl')
   let current: Open | null = null
 
-  function finder(t: Target): () => Element | null {
-    if ('id' in t) return () => {
-      const where = locate(store, t.id) // rememberRef no nó achado pelo seletor
-      return where instanceof Element ? where : null
-    }
+  /** Rebusca do alvo; qualquer falha (anotação, elemento, seletor inválido) é "não achou". */
+  function finder(t: TargetRef): () => Element | null {
     return () => {
-      try {
-        const found = document.querySelector(t.selector)
-        return found && !found.closest('[data-pxa-ignore]') ? found : null
-      } catch {
-        return null // seletor inválido
-      }
+      const found = findTarget(store, t)
+      return found instanceof Element ? found : null
     }
   }
 
-  function parse(args: unknown): { message: string; target: Target } | null {
+  function parse(args: unknown): { message: string; target: TargetRef } | null {
     if (!isRecord(args) || typeof args.message !== 'string') return null
     if (typeof args.id === 'string') return { message: args.message, target: { id: args.id } }
     if (typeof args.selector === 'string') return { message: args.message, target: { selector: args.selector } }

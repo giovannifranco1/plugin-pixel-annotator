@@ -5,7 +5,8 @@ import { draft } from './fixtures/annotations'
 import { strToU8, zipSync } from 'fflate'
 import { buildManifest } from '@/lib/manifest'
 import type { PageError } from '@/lib/types'
-import type { PxaMessage } from '@/lib/messages'
+import type { BridgeReqResponse, PxaMessage } from '@/lib/messages'
+import type { MessageListener } from '@/entrypoints/annotator.content/bridge-link'
 import { createProfileStorage } from '@/lib/profile-storage'
 
 let ui: UiHost
@@ -23,6 +24,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const c of created.splice(0)) if (c.isActive()) c.toggle()
   ui.host.remove()
+  document.adoptedStyleSheets = []
 })
 
 const panel = () => ui.root.querySelector<HTMLElement>('.pxa-panel')!
@@ -220,6 +222,30 @@ describe('controller', () => {
     expect(capture).toHaveBeenCalledWith(expect.anything(), 'sem extras', { shot: false, css: false, errors: false, errorWindowMs: 60_000 })
   })
 
+  test('QTDE-01 nova anotação começa nas Variantes padrão do Perfil e grava a escolha; editar parte da anotação', async () => {
+    let stored: Record<string, unknown> = {}
+    const area = { get: async () => stored, set: async (i: Record<string, unknown>) => { stored = { ...stored, ...i } } }
+    await createProfileStorage(area).update((p) => ({ ...p, claude: { ...p.claude, variants: 2 } }))
+    const c = createController({ ui, capture, errors: async () => [], profile: createProfileStorage(area) })
+    c.toggle()
+    await new Promise((r) => setTimeout(r, 10))
+    click(document.getElementById('alvo')!)
+    const pressed = () => ui.root.querySelector('.pxa-editor [aria-label="Variantes"] [aria-pressed="true"]')?.textContent
+    expect(pressed()).toBe('2')
+    await typeNote('duas opções')
+    await vi.waitFor(() => expect(c.store.list()).toHaveLength(1))
+    const a = c.store.list()[0]!
+    expect(a.variantCount).toBe(2)
+
+    ui.root.querySelector<HTMLButtonElement>('button[aria-label="Ações da anotação 1"]')!.click()
+    Array.from(ui.root.querySelectorAll<HTMLButtonElement>('.pxa-menu .pxa-menu-item')).find((b) => b.textContent === 'Editar')!.click()
+    expect(pressed()).toBe('2')
+    ;[...ui.root.querySelectorAll<HTMLButtonElement>('.pxa-editor [aria-label="Variantes"] button')].find((b) => b.textContent === '4')!.click()
+    ui.root.querySelector<HTMLButtonElement>('.pxa-editor button[type="submit"]')!.click()
+    expect(c.store.get(a.id)!.variantCount).toBe(4)
+    expect(c.store.get(a.id)!.note).toBe('duas opções')
+  })
+
   test('CAPT-02 janela de erros de 5 min é usada no pedido ao probe', async () => {
     const errors = vi.fn(async (_ms: number) => [err])
     const c = createController({ ui, capture, errors, profile: await withCapture({ errorWindowMs: 300_000 }) })
@@ -392,3 +418,144 @@ describe('controller', () => {
   })
 })
 
+
+describe('controller: Prévia e variantes', () => {
+  /** Controller ativo com a ponte falsa: `request` simula um pedido do background. */
+  function bridged() {
+    let listener: MessageListener | null = null
+    const sent: PxaMessage[] = []
+    const c = createController({
+      ui,
+      capture,
+      bridge: {
+        send: async (m) => void sent.push(m),
+        listen: (l) => {
+          listener = l
+          return () => { if (listener === l) listener = null }
+        },
+      },
+    })
+    c.toggle()
+    const request = (op: string, args: unknown) =>
+      new Promise<BridgeReqResponse>((resolve) => {
+        listener!({ type: 'pxa:bridge-req', op, args } as PxaMessage, {}, (r) => resolve(r as BridgeReqResponse))
+      })
+    const a = c.store.add(draft({ selector: '#alvo', pathname: location.pathname }), document.getElementById('alvo')!)
+    return { c, sent, request, a }
+  }
+  const pickerButton = (text: string) =>
+    [...ui.root.querySelectorAll<HTMLButtonElement>('.pxa-variants button')].find((b) => b.textContent === text)!
+  const pickerOpen = () => ui.root.querySelector<HTMLElement>('.pxa-variants')?.style.display === 'flex'
+  const VARIANTS = [
+    { label: 'Vermelho', why: 'contraste', css: '#alvo { color: red }' },
+    { label: 'Azul', why: 'marca', css: '#alvo { color: blue }' },
+    { label: 'Verde', why: 'sucesso', css: '#alvo { color: green }' },
+  ]
+  const ourCss = () => document.adoptedStyleSheets.flatMap((s) => [...s.cssRules].map((r) => r.cssText)).join(' ')
+
+  test('HIST-01 propose_variants: Escolher responde escolhida e grava a Rodada com o pedido do dev; a ponte recebe', async () => {
+    const { c, sent, request, a } = bridged()
+    c.store.update(a.id, { variantCount: 3 })
+    const updatedAt = c.store.get(a.id)!.updatedAt
+    const answer = request('variants', { id: a.id, variants: VARIANTS })
+    await vi.waitFor(() => expect(pickerOpen()).toBe(true))
+    ui.root.querySelectorAll<HTMLButtonElement>('.pxa-variant-card')[1]!.click()
+    pickerButton('Escolher').click()
+    expect(await answer).toEqual({ ok: true, data: { kind: 'escolhida', index: 1 } })
+    const states = () => sent.filter((m): m is Extract<PxaMessage, { type: 'pxa:bridge-state' }> => m.type === 'pxa:bridge-state')
+    const statesBefore = states().length
+    const rounds = c.store.get(a.id)!.variantRounds!
+    expect(rounds).toHaveLength(1)
+    expect(rounds[0]).toMatchObject({ requested: 3, variants: VARIANTS, outcome: { kind: 'escolhida', index: 1 } })
+    expect(rounds[0]!.outcome).not.toHaveProperty('label')
+    expect(rounds[0]!.outcome).not.toHaveProperty('css')
+    expect(c.store.get(a.id)!.updatedAt).toBe(updatedAt) // ação do Claude não é edição do dev
+    expect(ourCss()).toContain('blue') // a escolhida fica como Prévia
+    // A Rodada muda o store: a aba reenvia o estado, com a quantidade pedida; as Rodadas só vão no markdown do `get`.
+    await vi.waitFor(() => expect(states().length).toBeGreaterThan(statesBefore))
+    const last = states().at(-1)!.state.annotations[0]!
+    expect(last.variantCount).toBe(3)
+    expect(last).not.toHaveProperty('variantRounds')
+  })
+
+  test('HIST-01 sem variantCount na anotação, a Rodada grava requested 1', async () => {
+    const { c, request, a } = bridged()
+    const answer = request('variants', { id: a.id, variants: VARIANTS.slice(0, 2) })
+    await vi.waitFor(() => expect(pickerOpen()).toBe(true))
+    pickerButton('Nenhuma').click()
+    expect(await answer).toEqual({ ok: true, data: { kind: 'nenhuma' } })
+    expect(c.store.get(a.id)!.variantRounds![0]).toMatchObject({ requested: 1, outcome: { kind: 'nenhuma' } })
+    expect(ourCss()).toBe('')
+  })
+
+  test('VARI-06 desligar o PxA com o Seletor aberto responde dispensado, grava a Rodada e tira o CSS', async () => {
+    const { c, request, a } = bridged()
+    const answer = request('variants', { id: a.id, variants: VARIANTS })
+    await vi.waitFor(() => expect(pickerOpen()).toBe(true))
+    expect(ourCss()).toContain('red')
+    c.toggle()
+    expect(await answer).toEqual({ ok: true, data: { kind: 'dispensado' } })
+    expect(pickerOpen()).toBe(false)
+    expect(ourCss()).toBe('')
+    expect(c.store.get(a.id)!.variantRounds![0]!.outcome).toEqual({ kind: 'dispensado' })
+  })
+
+  test('PREV-04 preview_css Manter não grava nada na anotação; PREV-05 a Prévia fica até desligar o PxA', async () => {
+    const { c, request, a } = bridged()
+    const before = c.store.get(a.id)
+    const answer = request('preview', { css: '#alvo { color: red }', message: 'mais forte', id: a.id })
+    await vi.waitFor(() => expect(pickerOpen()).toBe(true))
+    pickerButton('Manter').click()
+    expect(await answer).toEqual({ ok: true, data: 'manter' })
+    expect(c.store.get(a.id)).toBe(before)
+    expect(ourCss()).toContain('red')
+    c.toggle()
+    expect(ourCss()).toBe('')
+  })
+
+  test('PREV-05 Manter mostra o selo Prévia no item; Remover prévia no Painel tira o CSS e o selo', async () => {
+    const { request, a } = bridged()
+    const answer = request('preview', { css: '#alvo { color: red }', message: 'm', id: a.id })
+    await vi.waitFor(() => expect(pickerOpen()).toBe(true))
+    expect(ui.root.querySelector('.pxa-preview-badge')).toBeNull() // ainda não mantida
+    pickerButton('Manter').click()
+    await answer
+    expect(ui.root.querySelector(`li[data-id="${a.id}"] .pxa-preview-badge`)).not.toBeNull()
+    ;[...ui.root.querySelectorAll<HTMLButtonElement>('.pxa-panel button')].find((b) => b.textContent === 'Remover prévia')!.click()
+    expect(ourCss()).toBe('')
+    expect(ui.root.querySelector('.pxa-preview-badge')).toBeNull()
+  })
+
+  test('PREV-05 abrir uma nova Prévia tira o selo da Prévia mantida anterior do Painel', async () => {
+    const { request, a } = bridged()
+    const first = request('preview', { css: '#alvo { color: red }', message: 'm', id: a.id })
+    await vi.waitFor(() => expect(pickerOpen()).toBe(true))
+    pickerButton('Manter').click()
+    await first
+    expect(ui.root.querySelector(`li[data-id="${a.id}"] .pxa-preview-badge`)).not.toBeNull()
+    void request('preview', { css: '#alvo { color: blue }', message: 'outra', selector: '#alvo' })
+    await vi.waitFor(() => expect(pickerOpen()).toBe(true))
+    expect(ui.root.querySelector('.pxa-preview-badge')).toBeNull()
+  })
+
+  test('PREV-05 Escolher numa rodada deixa o selo Prévia com o rótulo e a Rodada no item', async () => {
+    const { request, a } = bridged()
+    const answer = request('variants', { id: a.id, variants: VARIANTS })
+    await vi.waitFor(() => expect(pickerOpen()).toBe(true))
+    pickerButton('Escolher').click()
+    await answer
+    const item = ui.root.querySelector(`li[data-id="${a.id}"]`)!
+    expect(item.querySelector('.pxa-preview-badge')).not.toBeNull()
+    expect(item.querySelector('.pxa-item-variants-line')!.textContent).toBe('Variantes: 1 rodada · última: escolhida A "Vermelho"')
+  })
+
+  test('PREV-05 o laço por frame recoloca a Prévia se a página reatribuir adoptedStyleSheets', async () => {
+    const { request } = bridged()
+    const answer = request('preview', { css: '#alvo { color: red }', message: 'm', selector: '#alvo' })
+    await vi.waitFor(() => expect(pickerOpen()).toBe(true))
+    pickerButton('Manter').click()
+    await answer
+    document.adoptedStyleSheets = []
+    await vi.waitFor(() => expect(ourCss()).toContain('red'))
+  })
+})
