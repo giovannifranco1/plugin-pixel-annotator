@@ -181,29 +181,29 @@ describe('ask-highlight', () => {
     expect(log).toContain('pxa:bridge-gone')
   })
 
-  test('DEST-05 seletor sem elemento rejeita not-found sem mostrar nada', async () => {
+  test('DEST-05 seletor sem elemento lança not-found sem mostrar nada', async () => {
     const a = setup()
-    await expect(a.ask({ selector: '#nao-existe', message: 'x' })).rejects.toThrow('not-found')
-    await expect(a.ask({ selector: '##inválido', message: 'x' })).rejects.toThrow('not-found')
-    await expect(a.ask({ id: 'sem-anotacao', message: 'x' })).rejects.toThrow('not-found')
+    expect(() => a.ask({ selector: '#nao-existe', message: 'x' })).toThrow('not-found')
+    expect(() => a.ask({ selector: '##inválido', message: 'x' })).toThrow('not-found')
+    expect(() => a.ask({ id: 'sem-anotacao', message: 'x' })).toThrow('not-found')
     // A própria UI do PxA não é alvo.
-    await expect(a.ask({ selector: 'pxa-root', message: 'x' })).rejects.toThrow('not-found')
+    expect(() => a.ask({ selector: 'pxa-root', message: 'x' })).toThrow('not-found')
     expect(balloon()).toBeNull()
     expect(frame()?.style.display ?? 'none').toBe('none')
   })
 
-  test('DEST-05 argumentos inválidos rejeitam bad-args', async () => {
+  test('DEST-05 argumentos inválidos lançam bad-args', async () => {
     const a = setup()
-    await expect(a.ask({ selector: '#alvo' })).rejects.toThrow('bad-args')
-    await expect(a.ask({ message: 'x' })).rejects.toThrow('bad-args')
-    await expect(a.ask(null)).rejects.toThrow('bad-args')
+    expect(() => a.ask({ selector: '#alvo' })).toThrow('bad-args')
+    expect(() => a.ask({ message: 'x' })).toThrow('bad-args')
+    expect(() => a.ask(null)).toThrow('bad-args')
   })
 
   test('DEST-05 não achar o novo alvo não derruba o Destaque aberto', async () => {
     layout(new DOMRect(100, 200, 300, 40))
     const a = setup()
     void a.ask({ selector: '#alvo', message: 'x' })
-    await expect(a.ask({ selector: '#nao-existe', message: 'y' })).rejects.toThrow('not-found')
+    expect(() => a.ask({ selector: '#nao-existe', message: 'y' })).toThrow('not-found')
     expect(balloon()!.querySelector('.pxa-ask-msg')!.textContent).toBe('x')
   })
 

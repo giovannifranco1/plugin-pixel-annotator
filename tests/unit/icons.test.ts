@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { CATEGORY_PIXEL_ICON, CHEVRON_DOWN, MENU, pixelIcon, SPEAKER_OFF, SPEAKER_ON } from '@/entrypoints/annotator.content/ui/icons'
+import { CATEGORY_PIXEL_ICON, CHEVRON_DOWN, MENU, PLUG, pixelIcon, SEND, SPEAKER_OFF, SPEAKER_ON } from '@/entrypoints/annotator.content/ui/icons'
 
 describe('ícones pixel art', () => {
   test('desenha a grade como SVG nítido, juntando pixels vizinhos da mesma cor', () => {
@@ -14,9 +14,9 @@ describe('ícones pixel art', () => {
   })
 
   test('ícones são grades quadradas só com cores da paleta', () => {
-    for (const icon of [MENU, CHEVRON_DOWN, SPEAKER_ON, SPEAKER_OFF, ...Object.values(CATEGORY_PIXEL_ICON)]) {
+    for (const icon of [MENU, CHEVRON_DOWN, SPEAKER_ON, SPEAKER_OFF, SEND, PLUG, ...Object.values(CATEGORY_PIXEL_ICON)]) {
       expect(icon.every((row) => row.length === icon.length)).toBe(true)
-      expect(icon.join('')).toMatch(/^[.KPGLMBD]+$/)
+      expect(icon.join('')).toMatch(/^[.KPGLMBDS]+$/)
     }
   })
 })

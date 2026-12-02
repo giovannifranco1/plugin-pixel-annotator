@@ -45,7 +45,7 @@ beforeEach(() => {
   store = createStore()
   sound = { play: vi.fn<(name: SoundName) => void>() }
   undo = []
-  panel = createPanel(ui, store, { onFocus() {}, onEdit() {}, onDelete() {}, onExportZip() {}, onCopyMarkdown() {}, onClearAll() {}, onPresent() {}, onImport() {}, onDraw() {}, onChangelog() {}, onReopen() {}, onOptions() {} })
+  panel = createPanel(ui, store, { onFocus() {}, onEdit() {}, onDelete() {}, onExportZip() {}, onCopyMarkdown() {}, onClearAll() {}, onPresent() {}, onImport() {}, onDraw() {}, onChangelog() {}, onReopen() {}, onOptions() {}, onSend() {} })
   panel.show()
 })
 afterEach(() => {

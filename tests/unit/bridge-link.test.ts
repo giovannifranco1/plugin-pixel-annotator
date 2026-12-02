@@ -240,7 +240,7 @@ describe('bridge-link', () => {
     expect(onHighlight).toHaveBeenCalledWith({ message: 'é esse?' })
 
     links.splice(0).forEach((l) => l.destroy())
-    setup({ onHighlight: () => Promise.reject(new Error('not-implemented')) })
+    setup({ onHighlight: () => { throw new Error('not-implemented') } })
     expect(await request('highlight', {})).toEqual({ ok: false, error: 'not-implemented' })
   })
 
@@ -346,5 +346,100 @@ describe('bridge-link', () => {
   test('ignora mensagens que não são bridge-req (outro listener responde)', () => {
     setup()
     expect(listener!({ type: 'pxa:toggle' }, {}, () => {})).toBeUndefined()
+  })
+
+  test('VARV-01/CONX-01 ao ligar pede o status da Ponte e repassa; status-changed do background também', async () => {
+    const onStatus = vi.fn()
+    const send = vi.fn(async (msg: PxaMessage): Promise<unknown> => {
+      sent.push(msg)
+      return msg.type === 'pxa:bridge-status' ? { state: 'connected' } : undefined
+    })
+    setup({ send, onStatus })
+    expect(ofType('pxa:bridge-status')).toHaveLength(1)
+    await vi.waitFor(() => expect(onStatus).toHaveBeenCalledWith({ state: 'connected' }))
+    const kept = listener!({ type: 'pxa:bridge-status-changed', status: { state: 'unpaired' } }, {}, () => {})
+    expect(kept).toBeUndefined() // só escuta: não segura o canal
+    expect(onStatus).toHaveBeenLastCalledWith({ state: 'unpaired' })
+  })
+
+  test('ENVI-04 sendToClaude manda o estado pendente antes e bridge-send com os ids; devolve a resposta do background', async () => {
+    const send = vi.fn(async (msg: PxaMessage): Promise<unknown> => {
+      sent.push(msg)
+      return msg.type === 'pxa:bridge-send' ? { ok: true } : undefined
+    })
+    const { store, link } = setup({ send })
+    const a = store.add(draft())
+    sent = []
+    expect(await link.sendToClaude([a.id])).toEqual({ ok: true })
+    expect(sent.map((m) => m.type)).toEqual(['pxa:bridge-state', 'pxa:bridge-send']) // o servidor já conhece a anotação
+    expect(sent[1]).toEqual({ type: 'pxa:bridge-send', ids: [a.id] })
+  })
+
+  test('ENVI-04 sendToClaude sem resposta do background (dormindo, erro) vale not-connected', async () => {
+    const { link } = setup({ send: vi.fn(async () => { throw new Error('sem background') }) })
+    expect(await link.sendToClaude(['x'])).toEqual({ ok: false, error: 'not-connected' })
+  })
+
+  test('SCAN-01/SCAN-02 onSignal avisa get, resolve, highlight, preview e variants com id; preview por seletor não', async () => {
+    const onSignal = vi.fn()
+    const { store } = setup({ onSignal })
+    const a = store.add(draft())
+    await request('get', { id: a.id })
+    await request('get', { id: 'nao-existe' })
+    await request('highlight', { id: a.id, message: 'é esse?' })
+    await request('preview', { css: '.x{color:red}', message: 'm', selector: '.x' })
+    await request('resolve', { id: a.id, summary: 'feito' })
+    expect(onSignal.mock.calls).toEqual([['get', a.id], ['highlight', a.id], ['resolve', a.id]])
+  })
+
+  test('SCAN-02 pedido do Claude que falha não manda sinal (o scanner segue)', async () => {
+    document.body.innerHTML = '<button id="alvo">Salvar</button>'
+    const store = createStore()
+    const a = store.add(draft({ selector: '#alvo', pathname: location.pathname }))
+    const gone = store.add(draft({ selector: '#sumiu', pathname: location.pathname }))
+    const onSignal = vi.fn()
+    setup({ store, onSignal, onHighlight: () => { throw new Error('not-found') } })
+    await request('resolve', { id: a.id }) // sem summary: bad-args
+    await request('highlight', { id: a.id, message: 'é esse?' })
+    await request('preview', { css: '@import url(https://x.test/a.css);', message: 'm', id: a.id })
+    await request('variants', { id: gone.id, variants: [{ label: 'A', why: 'x', css: 'p{}' }] })
+    expect(onSignal).not.toHaveBeenCalled()
+  })
+
+  test('SCAN-02 preview/variants mandam o sinal quando o Seletor abre, sem esperar a resposta do dev', async () => {
+    document.body.innerHTML = '<button id="alvo">Salvar</button>'
+    const store = createStore()
+    const a = store.add(draft({ selector: '#alvo', pathname: location.pathname }))
+    const onSignal = vi.fn()
+    setup({ store, onSignal, onPreview: () => new Promise(() => {}), onVariants: () => new Promise(() => {}) })
+    void request('preview', { css: 'p{}', message: 'm', id: a.id })
+    void request('variants', { id: a.id, variants: [{ label: 'A', why: 'x', css: 'p{}' }] })
+    await vi.waitFor(() => expect(onSignal.mock.calls).toEqual([['preview', a.id], ['variants', a.id]]))
+  })
+
+  test('CONX-01 status-changed que chega antes da resposta do pedido inicial vence (resposta velha é ignorada)', async () => {
+    const onStatus = vi.fn()
+    let answer!: (s: unknown) => void
+    const send = vi.fn((msg: PxaMessage): Promise<unknown> => {
+      sent.push(msg)
+      return msg.type === 'pxa:bridge-status' ? new Promise((r) => { answer = r }) : Promise.resolve(undefined)
+    })
+    setup({ send, onStatus })
+    listener!({ type: 'pxa:bridge-status-changed', status: { state: 'connected' } }, {}, () => {})
+    answer({ state: 'connecting' })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(onStatus.mock.calls).toEqual([[{ state: 'connected' }]])
+  })
+
+  test('ENVI-04 sendToClaude sempre manda o estado antes, mesmo sem mudança pendente', async () => {
+    const send = vi.fn(async (msg: PxaMessage): Promise<unknown> => {
+      sent.push(msg)
+      return msg.type === 'pxa:bridge-send' ? { ok: true } : undefined
+    })
+    const { link } = setup({ send })
+    sent = []
+    await link.sendToClaude(['x'])
+    expect(sent.map((m) => m.type)).toEqual(['pxa:bridge-state', 'pxa:bridge-send'])
   })
 })

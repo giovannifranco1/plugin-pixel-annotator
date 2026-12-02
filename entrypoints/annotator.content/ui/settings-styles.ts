@@ -59,4 +59,13 @@ export const SETTINGS_CSS = `
   padding: 4px 0 4px 6px; border-bottom: 2px dotted var(--pxa-rule); overflow-wrap: anywhere;
 }
 .pxa-page .pxa-sites li button { padding: 0 6px; box-shadow: none; flex: none; }
+
+.pxa-page .pxa-radios { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+.pxa-page .pxa-radios label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.pxa-page input[type="radio"] { width: 14px; height: 14px; margin: 0; accent-color: var(--pxa-primary); }
+.pxa-page code {
+  display: block; padding: 4px 6px; margin: 0 0 10px; overflow-wrap: anywhere; user-select: all;
+  background: var(--pxa-paper); border: 2px dashed var(--pxa-rule);
+}
+.pxa-page h3 { margin: 12px 0 6px; font-size: 12px; }
 `

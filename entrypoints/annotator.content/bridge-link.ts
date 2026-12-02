@@ -1,5 +1,5 @@
 import type { AnnotationStore } from '@/lib/store'
-import type { BridgePingResponse, BridgeReqResponse, PxaMessage } from '@/lib/messages'
+import type { BridgePingResponse, BridgeReqResponse, BridgeSendResponse, BridgeStatus, PxaMessage } from '@/lib/messages'
 import { isRecord, KEEPALIVE_MS, toBridgeAnnotation, type PreviewAnswer, type VariantsAnswer } from '@/lib/bridge-protocol'
 import { checkPreviewCss, LABEL_MAX, MESSAGE_MAX, WHY_MAX } from '@/lib/css-guard'
 import { findTarget, type TargetRef } from '@/lib/resolve'
@@ -27,12 +27,20 @@ export interface BridgeLinkDeps {
   send: (msg: PxaMessage) => Promise<unknown>
   /** Registra o listener de `runtime.onMessage`; devolve a remoção. */
   listen: (listener: MessageListener) => () => void
-  /** Destaque (T13): devolve a resposta do dev. */
+  /** Destaque (T13): devolve a resposta do dev. Args inválidos ou alvo ausente lançam na hora (sem abrir nada). */
   onHighlight: (args: unknown) => Promise<string>
   /** Prévia (PREV-01): args já validados e o elemento já achado. */
   onPreview: (target: Element, args: PreviewRequest) => Promise<PreviewAnswer>
   /** Variantes (VARI-01): args já validados e o elemento da anotação já achado. */
   onVariants: (target: Element, args: VariantsRequest) => Promise<VariantsAnswer>
+  /** Status da Ponte: pedido ao ligar e a cada `pxa:bridge-status-changed` (VARV-01, CONX-01). */
+  onStatus?: (status: BridgeStatus) => void
+  /**
+   * Pedido do Claude sobre uma anotação aceito pela aba (SCAN-01/02): `get`/`resolve` depois de dar
+   * certo; `highlight`/`preview`/`variants` quando a UI abre (sem esperar a resposta do dev). Um pedido
+   * que falha não avisa. O que fazer com o sinal fica com quem recebe.
+   */
+  onSignal?: (op: string, id: string) => void
   now?: () => number
   /** Reduz o print pela metade (canvas); injetado porque o happy-dom não tem canvas. */
   shrink?: (png: Blob) => Promise<Blob>
@@ -55,6 +63,8 @@ export interface VariantsRequest {
 export interface BridgeLink {
   /** Reabrir feito pelo dev no Painel: as outras abas da origem reabrem também (LER-07). */
   notifyReopen(id: string): void
+  /** Mandar pro Claude no modo Canal (ENVI-04): o estado pendente vai antes, para o servidor conhecer as anotações. */
+  sendToClaude(ids: string[]): Promise<BridgeSendResponse>
   /** Desligar o modo: avisa o background (LER-04) e remove timers e listeners. */
   destroy(): void
 }
@@ -229,30 +239,45 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
     throw new Error(found)
   }
 
-  async function preview(args: unknown): Promise<BridgeReqResponse> {
+  /** A UI já abriu (o dep não lançou): avisa e espera a resposta do dev. */
+  async function opened<T>(answer: Promise<T>, accepted: () => void): Promise<BridgeReqResponse> {
+    accepted()
+    return { ok: true, data: await answer }
+  }
+
+  function preview(args: unknown, accepted: () => void): Promise<BridgeReqResponse> {
     const req = parsePreview(args)
     assertCss(req.css)
     const target = targetOf(req.annotationId !== undefined ? { id: req.annotationId } : { selector: req.selector! })
-    return { ok: true, data: await deps.onPreview(target, req) }
+    return opened(deps.onPreview(target, req), accepted)
   }
 
-  async function variants(args: unknown): Promise<BridgeReqResponse> {
+  function variants(args: unknown, accepted: () => void): Promise<BridgeReqResponse> {
     const req = parseVariants(args)
     for (const v of req.variants) assertCss(v.css)
     const target = targetOf({ id: req.id })
-    return { ok: true, data: await deps.onVariants(target, req) }
+    return opened(deps.onVariants(target, req), accepted)
   }
 
   async function handle(op: string, args: unknown): Promise<BridgeReqResponse> {
+    const accepted = () => {
+      const id = idOf(args)
+      if (id !== null && store.get(id)) deps.onSignal?.(op, id)
+    }
     switch (op) {
-      case 'get':
-        return get(args)
+      case 'get': {
+        const res = await get(args)
+        if (res.ok) accepted()
+        return res
+      }
       case 'resolve': {
         const id = idOf(args)
         const summary = isRecord(args) ? args.summary : undefined
         if (id === null || typeof summary !== 'string') return { ok: false, error: 'bad-args' }
         const result = store.resolve(id, summary)
-        return result === 'missing' ? { ok: false, error: 'not-found' } : { ok: true, data: result }
+        if (result === 'missing') return { ok: false, error: 'not-found' }
+        accepted()
+        return { ok: true, data: result }
       }
       case 'reopen': {
         // Vem do background (Reabrir em outra aba): não reenviar `bridge-reopen`, senão vira eco.
@@ -261,18 +286,26 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
         return { ok: true, data: store.reopen(id) }
       }
       case 'highlight':
-        return { ok: true, data: await deps.onHighlight(args) }
+        return opened(deps.onHighlight(args), accepted)
       case 'preview':
-        return preview(args)
+        return preview(args, accepted)
       case 'variants':
-        return variants(args)
+        return variants(args, accepted)
       default:
         return { ok: false, error: 'bad-op' }
     }
   }
 
+  /** Um `status-changed` já chegou: a resposta do pedido inicial de status ficou velha. */
+  let statusPushed = false
+
   // Chrome sem polyfill: resposta assíncrona por `sendResponse` + `return true`.
   const onMessage: MessageListener = (msg, _sender, sendResponse) => {
+    if (msg?.type === 'pxa:bridge-status-changed') {
+      statusPushed = true
+      if (alive) deps.onStatus?.(msg.status)
+      return undefined
+    }
     if (msg?.type !== 'pxa:bridge-req') return undefined
     handle(msg.op, msg.args)
       .catch((e: unknown): BridgeReqResponse => ({ ok: false, error: e instanceof Error ? e.message : String(e) }))
@@ -289,10 +322,18 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
   const unsubscribe = store.subscribe(scheduleState)
   sendState()
   schedulePing()
+  void send({ type: 'pxa:bridge-status' }).then((s) => {
+    if (alive && s && !statusPushed) deps.onStatus?.(s as BridgeStatus)
+  })
 
   return {
     notifyReopen(id) {
       void send({ type: 'pxa:bridge-reopen', id })
+    },
+    async sendToClaude(ids) {
+      sendState() // o servidor tem de conhecer as anotações antes do `send`
+      const res = (await send({ type: 'pxa:bridge-send', ids })) as BridgeSendResponse | undefined
+      return res ?? { ok: false, error: 'not-connected' }
     },
     destroy() {
       if (!alive) return

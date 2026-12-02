@@ -1,12 +1,14 @@
 import type { UiHost } from './host'
 import { el } from './dom'
-import { CATEGORY_PIXEL_ICON, CHEVRON_DOWN, CHEVRON_UP, circleCheck, MENU, pixelIcon, RESOLVED_CHECK } from './icons'
+import { CATEGORY_PIXEL_ICON, CHEVRON_DOWN, CHEVRON_UP, circleCheck, MENU, PLUG, pixelIcon, plugPalette, RESOLVED_CHECK, SEND } from './icons'
 import type { AnnotationStore } from '@/lib/store'
 import { hostOf, plural, variantLetter } from '@/lib/format'
 import { locate } from '@/lib/resolve'
 import { formatDateTime, outcomeText, roundSummary } from '@/lib/markdown'
 import type { VariantRound } from '@/lib/types'
 import type { KeptPreview, PreviewSheet } from '../preview-sheet'
+import type { BridgeStatus } from '@/lib/messages'
+import { toneOf } from '@/lib/bridge-client'
 
 export interface PanelActions {
   onFocus(id: string): void
@@ -25,6 +27,20 @@ export interface PanelActions {
   preview?: Pick<PreviewSheet, 'kept' | 'onChange'>
   /** Remover prévia (PREV-05): quem chama tira a folha; o `onChange` da Prévia redesenha. */
   onRemovePreview?(): void
+  /** Mandar pro Claude (ENVI-02): um item ou as abertas do rodapé. */
+  onSend(ids: string[]): void
+  /** Scanner "Claude trabalhando" (SCAN-01): o Painel lê a cada redesenho e redesenha quando muda. */
+  working?: { has(id: string): boolean; onChange(fn: () => void): unknown }
+  /** × do selo de trabalho no item (SCAN-02). */
+  onStopWorking?(id: string): void
+}
+
+const CONX_LABELS = { ok: 'Conectado ao Claude', wait: 'Reconectando ao Claude…', alert: 'Ponte desconectada — veja Configurações' } as const
+
+/** CONX-01: rótulo e cor do indicador da Ponte (a cor de `toneOf`, a mesma das Configurações); `null` = some (sem pareamento). */
+function conxOf(s: BridgeStatus): { tone: keyof typeof CONX_LABELS; label: string } | null {
+  const tone = toneOf(s)
+  return tone === 'idle' ? null : { tone, label: CONX_LABELS[tone] }
 }
 
 /** Ferramenta liga/desliga que outra feature põe no menu de ações (Raio-X: Detector e Lupa). */
@@ -68,7 +84,10 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
   const footer = el('footer')
   // Ponto de inserção no cabeçalho para outras features (mascote): o painel não conhece o conteúdo.
   const headStart = el('span', { className: 'pxa-head-slot' })
-  const header = el('header', {}, headStart, title, menuBtn, collapse)
+  // CONX-01: só o ícone (o cabeçalho é estreito em 390px); clicar abre as Configurações.
+  const conx = el('button', { type: 'button', className: 'pxa-conx', hidden: true, onclick: () => actions.onOptions() })
+  let conxDrawn = ''
+  const header = el('header', {}, headStart, title, conx, menuBtn, collapse)
   // Faixa do cabeçalho com a Prévia mantida por seletor (PREV-05); vazia some.
   const previewSlot = el('div', { className: 'pxa-preview-slot' })
   const panel = el('aside', { className: 'pxa-panel' }, header, previewSlot, menu, list, footer)
@@ -230,7 +249,9 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       return
     }
     const empty = count === 0
+    const open = store.list().filter((a) => !a.resolution).map((a) => a.id)
     footer.replaceChildren(
+      el('button', { type: 'button', className: 'pxa-send-open', title: 'Mandar pro Claude as anotações não Resolvidas', disabled: open.length === 0, onclick: () => actions.onSend(open) }, pixelIcon(SEND), 'Mandar abertas'),
       el('button', { type: 'button', textContent: 'Limpar tudo', disabled: empty, onclick: () => { confirming = true; render() } }),
       el('button', { type: 'button', className: 'pxa-primary', textContent: 'Copiar markdown', disabled: empty, onclick: () => actions.onCopyMarkdown() }),
     )
@@ -261,13 +282,24 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     )
     // Editar, Desenhar e Excluir num ⋮ por anotação (pedido do dev: ícones soltos poluíam a linha).
     const actionsBtn = kebab('pxa-icon pxa-item-menu', `Ações da anotação ${a.number}`, () => itemMenu(a))
+    const send = el('button', { type: 'button', className: 'pxa-icon pxa-item-send', title: 'Mandar pro Claude', onclick: () => actions.onSend([a.id]) }, pixelIcon(SEND))
+    send.setAttribute('aria-label', `Mandar a anotação ${a.number} pro Claude`)
     const below = [
+      ...(actions.working?.has(a.id) ? [workingRow(a)] : []),
       ...(kept?.annotationId === a.id ? [previewRow(kept.label, 'pxa-item-preview')] : []),
       ...(a.variantRounds?.length ? [variantsBlock(a.variantRounds)] : []),
     ]
-    const li = el('li', { className: a.resolution ? 'pxa-item pxa-item--resolved' : 'pxa-item' }, main, actionsBtn, ...below)
+    const li = el('li', { className: a.resolution ? 'pxa-item pxa-item--resolved' : 'pxa-item' }, main, send, actionsBtn, ...below)
     li.dataset.id = a.id
     return li
+  }
+
+  /** Selo "Claude trabalhando…" do scanner (SCAN-01), com × para parar (SCAN-02). */
+  function workingRow(a: Item) {
+    const stop = el('button', { type: 'button', textContent: '×', title: 'Esconder o scanner', onclick: () => actions.onStopWorking?.(a.id) })
+    stop.setAttribute('aria-label', `Esconder o scanner da anotação ${a.number}`)
+    const badge = el('span', { textContent: 'Claude trabalhando…' })
+    return el('div', { className: 'pxa-item-working' }, badge, stop)
   }
 
   /** Selo **Prévia** com `what` (rótulo ou seletor) e o botão Remover prévia (PREV-05). */
@@ -357,6 +389,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
 
   store.subscribe(render)
   actions.preview?.onChange(render)
+  actions.working?.onChange(render)
   return {
     mount: { header, headStart },
     show() {
@@ -384,6 +417,19 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       menuBtn.classList.toggle('pxa-news', value)
       menuBtn.title = value ? 'Ações (há novidades)' : 'Ações'
       if (open?.button === menuBtn) renderMenu()
+    },
+    /** Indicador da Ponte no cabeçalho (CONX-01). */
+    setBridge(status: BridgeStatus) {
+      const c = conxOf(status)
+      const key = c ? `${c.tone}|${c.label}` : ''
+      if (key === conxDrawn) return
+      conxDrawn = key
+      conx.hidden = c === null
+      if (!c) return conx.replaceChildren()
+      conx.dataset.tone = c.tone
+      conx.title = c.label
+      conx.setAttribute('aria-label', c.label)
+      conx.replaceChildren(pixelIcon(PLUG, 1, plugPalette(c.tone)))
     },
     /** Recolhe em tela mobile e expande fora dela, até o dev decidir à mão. */
     autoCollapse(mobile: boolean) {

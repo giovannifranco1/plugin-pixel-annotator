@@ -349,4 +349,42 @@ ${SETTINGS_CSS}
 .pxa-round-mix { display: block; font-style: italic; overflow-wrap: anywhere; quotes: none; }
 .pxa-round li { overflow-wrap: anywhere; color: var(--pxa-muted); }
 .pxa-round li.pxa-round-chosen { color: var(--pxa-ink); font-weight: 700; }
+/* Mandar pro Claude (feature 2026-12-02-mcp-enviar-claude): botão no item, selo de trabalho e indicador da Ponte. */
+.pxa-panel footer .pxa-send-open { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.pxa-item-working { flex: 1 0 100%; min-width: 0; display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.pxa-item-working > span {
+  padding: 0 6px; background: var(--pxa-head-bg); color: var(--pxa-head-fg); border: 2px solid var(--pxa-accent); font-weight: 700;
+  animation: pxa-blink-text 1s steps(1, end) infinite;
+}
+.pxa-item-working button { flex: none; padding: 0 6px; box-shadow: none; }
+@keyframes pxa-blink-text { 50% { border-color: var(--pxa-head-bg); } }
+.pxa-panel header .pxa-conx {
+  display: grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0;
+  background: transparent; border: 0; box-shadow: none; color: var(--pxa-head-fg);
+}
+.pxa-panel header .pxa-conx[hidden] { display: none; }
+.pxa-panel header .pxa-conx:hover { background: var(--pxa-hover); }
+.pxa-panel header .pxa-conx:active { transform: none; }
+.pxa-toast.pxa-toast--action { pointer-events: auto; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); }
+.pxa-toast--action button { flex: none; padding: 1px 6px; box-shadow: none; }
+/* Scanner "Claude trabalhando" (SCAN-01..03): moldura tracejada + linha rosa que varre de cima a baixo. */
+/* Sem z-index: prependido na camada, fica abaixo do Painel, dos marcadores e das janelas. */
+.pxa-scan .pxa-box {
+  overflow: hidden;
+  border: 2px dashed var(--pxa-accent); outline: 1px solid var(--pxa-ink); background: var(--pxa-tint);
+}
+.pxa-scan .pxa-box::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 100%;
+  background: linear-gradient(to bottom, transparent calc(100% - 14px), var(--pxa-tint) calc(100% - 14px), var(--pxa-tint) calc(100% - 4px), var(--pxa-accent) calc(100% - 4px));
+  animation: pxa-scan 2s steps(40) infinite;
+}
+@keyframes pxa-scan { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .pxa-scan .pxa-box::after { display: none; animation: none; } .pxa-item-working > span { animation: none; } }
+.pxa-scan-badge {
+  position: fixed; pointer-events: auto; height: 22px; align-items: center; gap: 2px; padding: 0 0 0 6px; transform: translateX(-100%);
+  background: var(--pxa-head-bg); color: var(--pxa-head-fg); border: 2px solid var(--pxa-accent);
+  font-weight: 700; white-space: nowrap;
+}
+.pxa-scan-badge button { padding: 0 5px; background: transparent; border: 0; box-shadow: none; color: inherit; line-height: 1; }
+.pxa-scan-badge button:hover { background: var(--pxa-hover); color: var(--pxa-ink); }
 `

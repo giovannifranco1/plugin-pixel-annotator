@@ -9,7 +9,7 @@ let ui: UiHost
 let store: AnnotationStore
 let panel: ReturnType<typeof createPanel>
 /** Só as ações obrigatórias; a Prévia (opcional) entra nos testes dela. */
-type BaseActions = Omit<PanelActions, 'preview' | 'onRemovePreview'>
+type BaseActions = Omit<PanelActions, 'preview' | 'onRemovePreview' | 'working' | 'onStopWorking'>
 let actions: { [K in keyof BaseActions]: ReturnType<typeof vi.fn<BaseActions[K]>> }
 
 beforeEach(() => {
@@ -20,6 +20,7 @@ beforeEach(() => {
     onExportZip: vi.fn<PanelActions['onExportZip']>(), onCopyMarkdown: vi.fn<PanelActions['onCopyMarkdown']>(), onClearAll: vi.fn<PanelActions['onClearAll']>(),
     onPresent: vi.fn<PanelActions['onPresent']>(), onImport: vi.fn<PanelActions['onImport']>(), onDraw: vi.fn<PanelActions['onDraw']>(),
     onChangelog: vi.fn<PanelActions['onChangelog']>(), onReopen: vi.fn<PanelActions['onReopen']>(), onOptions: vi.fn<PanelActions['onOptions']>(),
+    onSend: vi.fn<PanelActions['onSend']>(),
   }
   panel = createPanel(ui, store, actions)
   panel.show()
@@ -80,12 +81,12 @@ describe('panel', () => {
     expect(actions.onDelete).toHaveBeenCalledWith(a.id)
   })
 
-  test('PAIN-03/PAIN-04 cada item tem só o ⋮ (ícone pixel, sem emoji) e Excluir vem por último, destacado', () => {
+  test('PAIN-03/PAIN-04 cada item tem só o Mandar pro Claude (ENVI-02) e o ⋮ (ícones pixel, sem emoji); Excluir vem por último, destacado', () => {
     store.add(draft())
     const li = $('li.pxa-item')!
     const btns = Array.from(li.querySelectorAll(':scope > button'))
-    expect(btns.map((b) => b.getAttribute('aria-label') ?? 'main')).toEqual(['main', 'Ações da anotação 1'])
-    const kebab = btns[1]!
+    expect(btns.map((b) => b.getAttribute('aria-label') ?? 'main')).toEqual(['main', 'Mandar a anotação 1 pro Claude', 'Ações da anotação 1'])
+    const kebab = btns[2]!
     expect(kebab.querySelector('svg[shape-rendering="crispEdges"][width="12"]')).not.toBeNull()
     expect(kebab.textContent).toBe('')
     expect(kebab.getAttribute('aria-haspopup')).toBe('menu')
@@ -106,14 +107,14 @@ describe('panel', () => {
     expect($$('.pxa-menu .pxa-menu-item').map((b) => b.textContent)).toEqual(['Apresentar', 'Importar .zip', 'Exportar .zip', 'Changelog', 'Configurações'])
   })
 
-  test('EXPO-01 exportar .zip fica no menu de ações do cabeçalho; rodapé só com limpar e copiar', () => {
+  test('EXPO-01 exportar .zip fica no menu de ações do cabeçalho; rodapé com mandar abertas (ENVI-02), limpar e copiar', () => {
     store.add(draft())
     expect(menuBtn().querySelector('svg[shape-rendering="crispEdges"]')).not.toBeNull()
     expect(menuBtn().getAttribute('aria-haspopup')).toBe('menu')
     menuItem('Exportar .zip').click()
     expect(actions.onExportZip).toHaveBeenCalled()
     expect($('.pxa-menu')!.hidden).toBe(true) // escolher um item fecha o menu
-    expect(Array.from($('footer')!.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['Limpar tudo', 'Copiar markdown'])
+    expect(Array.from($('footer')!.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['Mandar abertas', 'Limpar tudo', 'Copiar markdown'])
     expect($('footer .pxa-primary')!.textContent).toBe('Copiar markdown')
   })
 
@@ -486,5 +487,80 @@ describe('panel', () => {
       expect(onRemovePreview).toHaveBeenCalledTimes(1)
       expect($('.pxa-preview-bar')).toBeNull()
     })
+  })
+})
+
+describe('panel: Mandar pro Claude, scanner e conexão', () => {
+  test('ENVI-02 cada item tem o botão pixel Mandar pro Claude; clicar manda o id da anotação', () => {
+    const a = store.add(draft({ note: 'primeira' }))
+    store.add(draft({ note: 'segunda' }))
+    const btn = $<HTMLButtonElement>('button[aria-label="Mandar a anotação 1 pro Claude"]')!
+    expect(btn.title).toBe('Mandar pro Claude')
+    expect(btn.querySelector('svg[shape-rendering="crispEdges"]')).not.toBeNull()
+    btn.click()
+    expect(actions.onSend).toHaveBeenCalledWith([a.id])
+    expect(actions.onFocus).not.toHaveBeenCalled()
+    expect($$('li.pxa-item .pxa-item-send')).toHaveLength(2)
+  })
+
+  test('ENVI-02 Mandar abertas no rodapé manda só as não Resolvidas; desabilitado sem nenhuma aberta', () => {
+    const open = () => button('Mandar abertas')
+    expect(open().disabled).toBe(true)
+    const a = store.add(draft())
+    const b = store.add(draft())
+    const c = store.add(draft())
+    store.resolve(b.id, 'feito')
+    expect(open().disabled).toBe(false)
+    open().click()
+    expect(actions.onSend).toHaveBeenCalledWith([a.id, c.id])
+    store.resolve(a.id, 'ok')
+    store.resolve(c.id, 'ok')
+    expect(open().disabled).toBe(true)
+  })
+
+  test('SCAN-01 item com o scanner ligado mostra "Claude trabalhando…"; × para', () => {
+    ui.host.remove()
+    ui = createHost()
+    store = createStore()
+    const working = new Set<string>()
+    let notify = () => {}
+    const onStopWorking = vi.fn((id: string) => { working.delete(id); notify() })
+    panel = createPanel(ui, store, { ...actions, working: { has: (id) => working.has(id), onChange: (fn) => { notify = fn } }, onStopWorking })
+    panel.show()
+    const a = store.add(draft())
+    expect($('.pxa-item-working')).toBeNull()
+    working.add(a.id)
+    notify()
+    const row = $(`li[data-id="${a.id}"] .pxa-item-working`)!
+    expect(row.textContent).toContain('Claude trabalhando…')
+    row.querySelector<HTMLButtonElement>('button')!.click()
+    expect(onStopWorking).toHaveBeenCalledWith(a.id)
+    expect($('.pxa-item-working')).toBeNull()
+  })
+
+  test('CONX-01 indicador da conexão no cabeçalho: verde conectado, amarelo reconectando, vermelho desconectado, some sem pareamento', () => {
+    const conx = () => $<HTMLButtonElement>('header .pxa-conx')!
+    expect(conx().hidden).toBe(true) // status desconhecido = não pareado
+    panel.setBridge({ state: 'connected' })
+    expect(conx().hidden).toBe(false)
+    expect(conx().getAttribute('aria-label')).toBe('Conectado ao Claude')
+    expect(conx().title).toBe('Conectado ao Claude')
+    expect(conx().dataset.tone).toBe('ok')
+    expect(conx().querySelector('svg')).not.toBeNull()
+    expect(conx().textContent).toBe('') // só o ícone: cabe em 390px
+    for (const s of [{ state: 'connecting' }, { state: 'disconnected', retryInMs: 2000, reason: 'server-gone' }] as const) {
+      panel.setBridge(s)
+      expect(conx().getAttribute('aria-label')).toBe('Reconectando ao Claude…')
+      expect(conx().dataset.tone).toBe('wait')
+    }
+    for (const s of [{ state: 'disconnected', reason: 'replaced' }, { state: 'disconnected', reason: 'version' }] as const) {
+      panel.setBridge(s)
+      expect(conx().getAttribute('aria-label')).toBe('Ponte desconectada — veja Configurações')
+      expect(conx().dataset.tone).toBe('alert')
+    }
+    conx().click()
+    expect(actions.onOptions).toHaveBeenCalledTimes(1)
+    panel.setBridge({ state: 'unpaired' })
+    expect(conx().hidden).toBe(true)
   })
 })

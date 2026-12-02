@@ -1,7 +1,7 @@
 import { createStore, type AnnotationDraft, type AnnotationStore } from '@/lib/store'
 import { locate, resolveAnnotation } from '@/lib/resolve'
 import { categoryOf } from '@/lib/viewport'
-import { type PxaMessage } from '@/lib/messages'
+import { type BridgeSendResponse, type BridgeStatus, type PxaMessage } from '@/lib/messages'
 import { hostOf, plural } from '@/lib/format'
 import { readImportFile } from '@/lib/import'
 import type { PageError } from '@/lib/types'
@@ -31,6 +31,10 @@ import { createAskHighlight } from './ui/ask-highlight'
 import { createPreviewSheet } from './preview-sheet'
 import { createVariantPicker } from './ui/variant-picker'
 import type { VariantCount } from '@/lib/types'
+import { createScanner } from './ui/scanner'
+import { copyPrompt } from '@/lib/send-prompt'
+import type { SendMode } from '@/lib/profile'
+import { MAX_SEND_IDS } from '@/lib/bridge-protocol'
 
 export type ControllerState = 'inactive' | 'active' | 'editing' | 'capturing' | 'presenting'
 
@@ -82,6 +86,8 @@ export function createController(deps: ControllerDeps = {}) {
   const overlay = createOverlay(ui)
   const markers = createMarkers(ui, store)
   const askHighlight = createAskHighlight(ui, store)
+  /** Scanner "Claude trabalhando" (SCAN-01..03). */
+  const scanner = createScanner(ui, store)
   /** Uma Prévia por aba (PREV-05) e o Seletor de variantes que a aplica (PREV-01, VARI-01). */
   const previewSheet = createPreviewSheet()
   const picker = createVariantPicker(ui, previewSheet)
@@ -90,9 +96,18 @@ export function createController(deps: ControllerDeps = {}) {
   let captureCfg: Profile['capture'] = defaultProfile().capture
   /** Variantes padrão do Perfil (QTDE-02): valor inicial do seletor numa anotação nova. */
   let defaultVariants: VariantCount = defaultProfile().claude.variants
+  /** Mandar pro Claude (ENVI-01): copiar o pedido ou mandar pelo canal. */
+  let sendMode: SendMode = defaultProfile().sendMode
   const applyProfile = (p: Profile) => {
     captureCfg = p.capture
     defaultVariants = p.claude.variants
+    sendMode = p.sendMode
+  }
+  /** Status da Ponte visto pela aba (VARV-01, CONX-01): pedido ao ligar e atualizado pelo background. */
+  let bridgeStatus: BridgeStatus = { state: 'unpaired' }
+  const onStatus = (s: BridgeStatus) => {
+    bridgeStatus = s
+    panel.setBridge(s)
   }
   /** Erros do momento, ou `undefined` (editor sem a seção) quando desligados no Perfil. */
   const recentErrors = (): Promise<PageError[]> | undefined =>
@@ -123,14 +138,15 @@ export function createController(deps: ControllerDeps = {}) {
       anchor,
       initial,
       errors,
-      variants,
+      // VARV-01: o seletor só aparece com a Ponte conectada; sem ele vale o valor inicial.
+      variants: bridgeStatus.state === 'connected' ? variants : undefined,
       onCancel() {
         editor = null
         if (state === 'editing') state = 'active'
       },
       onSave(note, kept, n) {
         editor = null
-        onSaved(note, kept, n!) // `variants` foi passado: o editor sempre devolve a quantidade
+        onSaved(note, kept, n ?? variants)
       },
     })
   }
@@ -241,6 +257,9 @@ export function createController(deps: ControllerDeps = {}) {
     onOptions: () => settings.open(), // JANE-01: janela na página; a aba de opções fica de reserva (JANE-06)
     preview: previewSheet, // PREV-05: o Painel redesenha quando a Prévia mantida muda
     onRemovePreview: () => previewSheet.clear(),
+    onSend: (ids) => void sendToClaude(ids),
+    working: scanner,
+    onStopWorking: (id) => scanner.stop(id),
   }, raioX.tools)
 
   // Um Perfil só para Diversão, Changelog e Configurações: as gravações entram na mesma fila e não se sobrepõem.
@@ -295,6 +314,50 @@ export function createController(deps: ControllerDeps = {}) {
     showToast(ui, `${plural(added, 'anotação importada', 'anotações importadas')}${foreign}`, foreign ? 5000 : 2500)
   }
 
+  /** Copia o pedido (ENVI-03). Chamado direto do clique: o clipboard pede gesto do dev. */
+  async function copyRequest(ids: readonly string[]) {
+    const numbers = ids.flatMap((id) => store.get(id)?.number ?? [])
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard indisponível')
+      await navigator.clipboard.writeText(copyPrompt(location.origin, numbers))
+      showToast(ui, 'Pedido copiado — cole no Claude Code', 3500)
+    } catch {
+      showToast(ui, 'Não consegui copiar o pedido.')
+    }
+  }
+
+  /** Mandar pro Claude (ENVI-02..04/06): Copiar pedido ou Canal, conforme o Perfil. */
+  async function sendToClaude(ids: string[]) {
+    const known = ids.filter((id) => store.get(id))
+    if (known.length === 0) return
+    if (sendMode === 'copy') return copyRequest(known)
+    const link = bridgeLink
+    if (!link) return // só há botão com o modo ativo, e o modo ativo tem a ligação
+    // O roteador recusa mais de MAX_SEND_IDS por `send`: "Mandar abertas" vai em lotes (uma mensagem do canal cada).
+    let res: BridgeSendResponse = { ok: true }
+    for (let i = 0; i < known.length && res.ok; i += MAX_SEND_IDS) {
+      const batch = known.slice(i, i + MAX_SEND_IDS)
+      res = await link.sendToClaude(batch)
+      if (res.ok) scanner.start(...batch) // SCAN-01
+    }
+    if (res.ok) return showToast(ui, 'Enviado ao Claude. Se nada acontecer, abra a sessão com o canal do PxA ou use Copiar pedido.', 6000)
+    if (res.error === 'site-blocked') return showToast(ui, 'Este site não está nos Sites liberados: nada foi mandado ao Claude.', 5000)
+    showToast(ui, 'A Ponte não está conectada.', 8000, { label: 'Copiar pedido', run: () => void copyRequest(known) })
+  }
+
+  /** Regra do scanner (SCAN-01/02) para um pedido do Claude aceito pela aba: `get` liga; resolveu, ou o Seletor/Destaque assume, desliga. */
+  function onSignal(op: string, id: string) {
+    switch (op) {
+      case 'get':
+        return scanner.start(id)
+      case 'resolve':
+      case 'highlight':
+      case 'preview':
+      case 'variants':
+        return scanner.stop(id)
+    }
+  }
+
   /** Prévia do Claude (PREV-01/04): não grava nada na anotação; o selo Prévia segue o `onChange` da folha (PREV-05). */
   const onPreview: BridgeLinkDeps['onPreview'] = (target, req) => picker.preview(target, req)
 
@@ -312,14 +375,16 @@ export function createController(deps: ControllerDeps = {}) {
     panel.autoCollapse(isMobile())
     focusPendingAfterNavigation() // reativado após navegar por uma anotação: refoca o elemento
     void profile.load().then(applyProfile, () => {})
-    bridgeLink = createBridgeLink({ ...bridgeDefaults, onHighlight: askHighlight.ask, onPreview, onVariants, ...deps.bridge, store })
+    bridgeLink = createBridgeLink({ ...bridgeDefaults, onHighlight: askHighlight.ask, onPreview, onVariants, onStatus, onSignal, ...deps.bridge, store })
     teardown = [
       () => {
         askHighlight.dismiss() // responde `dispensado` antes de desligar a ponte
         picker.dismiss()
         previewSheet.clear() // PREV-05: a Prévia mantida sai ao desligar
+        scanner.stopAll() // SCAN-02
         bridgeLink?.destroy()
         bridgeLink = null
+        onStatus({ state: 'unpaired' }) // ao religar, o status é pedido de novo
       }, // criado antes do interceptor (usedAt no pointerdown)
       profile.onChange(applyProfile),
       fun.activate(), // antes do interceptor: ele interrompe os eventos na captura em window
@@ -330,7 +395,7 @@ export function createController(deps: ControllerDeps = {}) {
       startTick(() => {
         panel.autoCollapse(isMobile())
         // Todas as leituras de layout primeiro, depois todas as escritas: no máximo um layout por frame.
-        const writes = [overlay.measure(), markers.measure(), raioX.measure(), askHighlight.measure()]
+        const writes = [overlay.measure(), markers.measure(), raioX.measure(), askHighlight.measure(), scanner.measure()]
         for (const write of writes) write()
         previewSheet.ensure() // a página pode ter reatribuído `adoptedStyleSheets`
       }),

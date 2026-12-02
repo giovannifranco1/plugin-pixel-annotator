@@ -139,6 +139,44 @@ export const RESOLVED_CHECK = [
   '............',
 ]
 
+// Mandar pro Claude (ENVI-02): seta pixel com miolo rosa.
+export const SEND = [
+  '............',
+  '......K.....',
+  '......KK....',
+  '......KPK...',
+  '.KKKKKKPPK..',
+  '.KPPPPPPPPK.',
+  '.KPPPPPPPPK.',
+  '.KKKKKKPPK..',
+  '......KPK...',
+  '......KK....',
+  '......K.....',
+  '............',
+]
+
+// Indicador da Ponte no cabeçalho (CONX-01): tomada com o miolo `S` na cor do estado.
+export const PLUG = [
+  '...K....K...',
+  '...K....K...',
+  '..KKKKKKKK..',
+  '..KSSSSSSK..',
+  '..KSSSSSSK..',
+  '..KSSSSSSK..',
+  '...KSSSSK...',
+  '....KSSK....',
+  '.....KK.....',
+  '.....KK.....',
+  '.....KK.....',
+  '............',
+]
+
+/** Cor do miolo da tomada por estado: claras, para o cabeçalho escuro dos dois temas. */
+export const PLUG_TONES = { ok: '#3fbf5f', wait: '#f2c94c', alert: '#ff5a5a' } as const
+
+/** Paleta da tomada no tom do estado (o contorno segue a cor do texto do cabeçalho). */
+export const plugPalette = (tone: keyof typeof PLUG_TONES): Record<string, string> => ({ ...PALETTE, S: PLUG_TONES[tone] })
+
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
 /** SVG nítido (crispEdges) da grade em 1× (1 pixel da arte = 1px), juntando pixels vizinhos da mesma cor. */

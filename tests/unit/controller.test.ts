@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createController as create, type ControllerDeps } from '@/entrypoints/annotator.content/controller'
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
-import { draft } from './fixtures/annotations'
+import { annotation, draft } from './fixtures/annotations'
 import { strToU8, zipSync } from 'fflate'
 import { buildManifest } from '@/lib/manifest'
 import type { PageError } from '@/lib/types'
@@ -34,6 +34,14 @@ const typeNote = async (text: string, key = 'Enter') => {
   ta.value = text
   ta.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
   await vi.waitFor(() => expect(capture.mock.calls.length + (key === 'Escape' ? 1 : 0)).toBeGreaterThan(0))
+}
+
+/** Ponte falsa já conectada: responde o status e guarda o listener (para `pxa:bridge-status-changed`). */
+function connectedBridge(status: import('@/lib/messages').BridgeStatus = { state: 'connected' }) {
+  return {
+    send: async (m: PxaMessage) => (m.type === 'pxa:bridge-status' ? status : undefined),
+    listen: () => () => {},
+  }
 }
 
 describe('controller', () => {
@@ -226,7 +234,7 @@ describe('controller', () => {
     let stored: Record<string, unknown> = {}
     const area = { get: async () => stored, set: async (i: Record<string, unknown>) => { stored = { ...stored, ...i } } }
     await createProfileStorage(area).update((p) => ({ ...p, claude: { ...p.claude, variants: 2 } }))
-    const c = createController({ ui, capture, errors: async () => [], profile: createProfileStorage(area) })
+    const c = createController({ ui, capture, errors: async () => [], profile: createProfileStorage(area), bridge: connectedBridge() })
     c.toggle()
     await new Promise((r) => setTimeout(r, 10))
     click(document.getElementById('alvo')!)
@@ -375,7 +383,7 @@ describe('controller', () => {
       const listen = vi.fn(() => () => {})
       const c = createController({ ui, capture, bridge: { send: async (m) => void sent.push(m), listen, now: () => t } })
       c.toggle()
-      expect(sent.map((m) => m.type)).toEqual(['pxa:bridge-state'])
+      expect(sent.map((m) => m.type)).toEqual(['pxa:bridge-state', 'pxa:bridge-status']) // VARV-01: pede o status da Ponte
       expect(listen).toHaveBeenCalledTimes(1)
       // O interceptor para o pointerdown na captura em window: o listener da ponte vem antes dele.
       t = 7000
@@ -559,3 +567,162 @@ describe('controller: Prévia e variantes', () => {
     await vi.waitFor(() => expect(ourCss()).toContain('red'))
   })
 })
+
+
+describe('controller: Mandar pro Claude, scanner e conexão (feature mcp-enviar-claude)', () => {
+  type Reply = (m: PxaMessage) => unknown
+  let writeText: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  })
+
+  async function profileWith(patch: Partial<import('@/lib/profile').Profile>) {
+    let stored: Record<string, unknown> = {}
+    const area = { get: async () => stored, set: async (i: Record<string, unknown>) => { stored = { ...stored, ...i } } }
+    await createProfileStorage(area).update((p) => ({ ...p, ...patch }))
+    return createProfileStorage(area)
+  }
+
+  /** Controller ativo com a ponte falsa: `status` responde ao pedido de status; `reply` às outras mensagens. */
+  async function wired(opts: { status?: import('@/lib/messages').BridgeStatus; reply?: Reply; profile?: Partial<import('@/lib/profile').Profile> } = {}) {
+    let listener: MessageListener | null = null
+    const sent: PxaMessage[] = []
+    const c = createController({
+      ui,
+      capture,
+      errors: async () => [],
+      profile: await profileWith({ claude: { highlight: true, resolve: true, preview: true, variants: 2 }, ...opts.profile }),
+      bridge: {
+        send: async (m) => {
+          sent.push(m)
+          return m.type === 'pxa:bridge-status' ? (opts.status ?? { state: 'unpaired' }) : opts.reply?.(m)
+        },
+        listen: (l) => {
+          listener = l
+          return () => { if (listener === l) listener = null }
+        },
+      },
+    })
+    c.toggle()
+    await new Promise((r) => setTimeout(r, 10)) // Perfil e status chegam
+    const status = (s: import('@/lib/messages').BridgeStatus) => listener!({ type: 'pxa:bridge-status-changed', status: s }, {}, () => {})
+    const request = (op: string, args: unknown) =>
+      new Promise<BridgeReqResponse>((resolve) => {
+        listener!({ type: 'pxa:bridge-req', op, args } as PxaMessage, {}, (r) => resolve(r as BridgeReqResponse))
+      })
+    return { c, sent, status, request }
+  }
+  const variantsGroup = () => ui.root.querySelector('.pxa-editor [aria-label="Variantes"]')
+  const toast = () => ui.root.querySelector<HTMLElement>('.pxa-toast')
+  const sendBtn = (n: number) => ui.root.querySelector<HTMLButtonElement>(`button[aria-label="Mandar a anotação ${n} pro Claude"]`)!
+  const working = (id: string) => ui.root.querySelector(`li[data-id="${id}"] .pxa-item-working`)
+
+  test('VARV-01 sem a Ponte conectada o editor não mostra Variantes e a anotação nova usa o padrão do Perfil; conectada, o próximo editor mostra', async () => {
+    const { c, status } = await wired({ status: { state: 'unpaired' } })
+    click(document.getElementById('alvo')!)
+    expect(variantsGroup()).toBeNull()
+    await typeNote('sem ponte')
+    await vi.waitFor(() => expect(c.store.list()).toHaveLength(1))
+    expect(c.store.list()[0]!.variantCount).toBe(2) // Variantes padrão do Perfil
+    status({ state: 'connected' })
+    click(document.getElementById('outro')!)
+    expect(variantsGroup()).not.toBeNull()
+  })
+
+  test('VARV-01 editar sem a Ponte mantém a quantidade que a anotação já tem', async () => {
+    const { c } = await wired({ status: { state: 'disconnected', retryInMs: 1000, reason: 'server-gone' } })
+    const a = c.store.add(draft({ variantCount: 3 }))
+    ui.root.querySelector<HTMLButtonElement>('button[aria-label="Ações da anotação 1"]')!.click()
+    Array.from(ui.root.querySelectorAll<HTMLButtonElement>('.pxa-menu .pxa-menu-item')).find((b) => b.textContent === 'Editar')!.click()
+    expect(variantsGroup()).toBeNull()
+    ui.root.querySelector('textarea')!.value = 'nota nova'
+    ui.root.querySelector<HTMLButtonElement>('.pxa-editor button[type="submit"]')!.click()
+    expect(c.store.get(a.id)!.note).toBe('nota nova')
+    expect(c.store.get(a.id)!.variantCount).toBe(3)
+  })
+
+  test('ENVI-03 modo Copiar pedido: copia o pedido em PT-BR e mostra o toast, sem precisar da Ponte', async () => {
+    const { c, sent } = await wired()
+    c.store.add(draft())
+    sendBtn(1).click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`Pega no PxA a anotação #1 de ${location.origin} e resolve.`))
+    expect(toast()!.textContent).toBe('Pedido copiado — cole no Claude Code')
+    expect(sent.some((m) => m.type === 'pxa:bridge-send')).toBe(false)
+  })
+
+  test('ENVI-03 Mandar abertas copia as não Resolvidas no plural', async () => {
+    const { c } = await wired()
+    c.store.add(draft())
+    const b = c.store.add(draft())
+    c.store.add(draft())
+    c.store.resolve(b.id, 'feito')
+    Array.from(ui.root.querySelectorAll<HTMLButtonElement>('.pxa-panel footer button')).find((x) => x.textContent === 'Mandar abertas')!.click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`Pega no PxA as anotações abertas de ${location.origin} (#1, #3) e resolve uma por uma.`))
+  })
+
+  test('ENVI-04/SCAN-01 modo Canal: manda pela Ponte, mostra o toast e liga o scanner no item', async () => {
+    const { c, sent } = await wired({ status: { state: 'connected' }, profile: { sendMode: 'channel' }, reply: (m) => (m.type === 'pxa:bridge-send' ? { ok: true } : undefined) })
+    const a = c.store.add(draft({ selector: '#alvo', pathname: location.pathname }), document.getElementById('alvo')!)
+    sendBtn(1).click()
+    await vi.waitFor(() => expect(sent).toContainEqual({ type: 'pxa:bridge-send', ids: [a.id] }))
+    await vi.waitFor(() => expect(toast()!.textContent).toBe('Enviado ao Claude. Se nada acontecer, abra a sessão com o canal do PxA ou use Copiar pedido.'))
+    expect(working(a.id)!.textContent).toContain('Claude trabalhando…')
+    expect(writeText).not.toHaveBeenCalled()
+  })
+
+  test('ENVI-04 Mandar abertas com mais anotações que o teto do servidor manda em lotes de MAX_SEND_IDS', async () => {
+    const { c, sent } = await wired({ status: { state: 'connected' }, profile: { sendMode: 'channel' }, reply: (m) => (m.type === 'pxa:bridge-send' ? { ok: true } : undefined) })
+    c.store.importAnnotations(Array.from({ length: 101 }, (_, i) => annotation(i + 1)), location.origin) // um emit só
+    Array.from(ui.root.querySelectorAll<HTMLButtonElement>('.pxa-panel footer button')).find((x) => x.textContent === 'Mandar abertas')!.click()
+    await vi.waitFor(() => expect(toast()?.textContent).toContain('Enviado ao Claude'))
+    const batches = sent.flatMap((m) => (m.type === 'pxa:bridge-send' ? [m.ids.length] : []))
+    expect(batches).toEqual([100, 1])
+  })
+
+  test('ENVI-04 modo Canal sem Ponte conectada: avisa e oferece copiar o pedido', async () => {
+    const { c } = await wired({ profile: { sendMode: 'channel' }, reply: (m) => (m.type === 'pxa:bridge-send' ? { ok: false, error: 'not-connected' } : undefined) })
+    const a = c.store.add(draft())
+    sendBtn(1).click()
+    await vi.waitFor(() => expect(toast()?.textContent).toContain('A Ponte não está conectada'))
+    expect(working(a.id)).toBeNull()
+    toast()!.querySelector('button')!.click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`Pega no PxA a anotação #1 de ${location.origin} e resolve.`))
+  })
+
+  test('ENVI-06 modo Canal com o site fora dos Sites liberados: avisa e não liga o scanner', async () => {
+    const { c } = await wired({ status: { state: 'connected' }, profile: { sendMode: 'channel' }, reply: (m) => (m.type === 'pxa:bridge-send' ? { ok: false, error: 'site-blocked' } : undefined) })
+    const a = c.store.add(draft())
+    sendBtn(1).click()
+    await vi.waitFor(() => expect(toast()?.textContent).toContain('Sites liberados'))
+    expect(working(a.id)).toBeNull()
+  })
+
+  test('SCAN-01/SCAN-02 get_annotation liga o scanner; resolve desliga; desligar o PxA para todos', async () => {
+    const { c, request } = await wired({ status: { state: 'connected' } })
+    const a = c.store.add(draft({ selector: '#alvo', pathname: location.pathname }), document.getElementById('alvo')!)
+    const b = c.store.add(draft({ selector: '#outro', pathname: location.pathname }), document.getElementById('outro')!)
+    await request('get', { id: a.id })
+    await request('get', { id: b.id })
+    expect(working(a.id)).not.toBeNull()
+    expect(working(b.id)).not.toBeNull()
+    await request('resolve', { id: a.id, summary: 'feito' })
+    expect(working(a.id)).toBeNull()
+    expect(working(b.id)).not.toBeNull()
+    c.toggle()
+    c.toggle()
+    expect(working(b.id)).toBeNull()
+  })
+
+  test('CONX-01 o cabeçalho mostra o indicador da Ponte e segue o status; clicar abre as Configurações', async () => {
+    const { status } = await wired({ status: { state: 'connected' } })
+    const conx = ui.root.querySelector<HTMLButtonElement>('header .pxa-conx')!
+    expect(conx.hidden).toBe(false)
+    expect(conx.getAttribute('aria-label')).toBe('Conectado ao Claude')
+    status({ state: 'disconnected', retryInMs: 1000, reason: 'server-gone' })
+    expect(conx.getAttribute('aria-label')).toBe('Reconectando ao Claude…')
+    conx.click()
+    expect(ui.root.querySelector<HTMLElement>('.pxa-settings')!.style.display).not.toBe('none')
+  })
+})
+
