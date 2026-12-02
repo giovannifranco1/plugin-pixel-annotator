@@ -42,7 +42,7 @@ Com a Ponte MCP o Claude lê a anotação e mexe no código, mas o dev só vê o
 
 ### P1: Quantas variantes ⭐ MVP
 
-1. O editor de nota DEVE ter o seletor **Variantes `[1] [2] [3] [4]`**, pré-marcado com o padrão de Configurações → Claude pode… (padrão de fábrica: 1). A escolha fica na anotação e pode ser trocada ao editar. (QTDE-01)
+1. O editor de nota DEVE ter o seletor **Variantes `[1] [2] [3] [4]`**, pré-marcado com o padrão de Configurações → Claude pode… (padrão de fábrica: 1). A escolha fica na anotação e pode ser trocada ao editar. (QTDE-01) — **Substituído em 2026-12-02 (pedido do dev):** o seletor saiu do editor de nota; a quantidade vem só de Configurações → **Variantes padrão**. `variantCount` continua como campo legado opcional (pxa.json/IndexedDB antigos). Ver VARV-01 em `2026-12-02-mcp-enviar-claude/spec.md`.
 2. Configurações DEVE ter **Variantes padrão** (1–4) em "Claude pode…", gravado no Perfil. (QTDE-02)
 3. `get_annotation` e `list_annotations` DEVEM informar quantas variantes o dev pediu. (QTDE-03)
 4. Anotação antiga ou importada sem o campo vale como 1. (QTDE-04)
@@ -97,7 +97,7 @@ Com a Ponte MCP o Claude lê a anotação e mexe no código, mas o dev só vê o
 
 | ID | Story | Fase | Status |
 |---|---|---|---|
-| QTDE-01..04 | Quantas variantes | Execute | Implementada (unit + E2E `bridge.spec.ts`: QTDE-01/03; QTDE-02/04 só unit) |
+| QTDE-01..04 | Quantas variantes | Execute | Implementada (unit + E2E `bridge.spec.ts`: QTDE-03; QTDE-02/04 só unit). QTDE-01 substituído por VARV-01 (2026-12-02) |
 | PREV-01..05 | Prévia de CSS | Execute | Implementada (unit + E2E) |
 | VARI-01..08 | Propor variantes | Execute | Implementada (unit + E2E: VARI-01/02/03/05/07; VARI-04/06/08 só unit, 390px e Esc no `manual-check.md`) |
 | HIST-01..05 | Histórico | Execute | Implementada (unit + E2E: HIST-01/02/03/05; HIST-04 só unit, Importar no `manual-check.md`) |
