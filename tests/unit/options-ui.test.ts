@@ -296,4 +296,19 @@ describe('options-ui', () => {
     await expect.poll(async () => labeled('Som').checked).toBe(true)
     expect(port.value).toBe('9')
   })
+
+  test('ENVI-01 Conexão MCP tem Modo de envio: Copiar pedido (padrão) ou Canal do Claude Code, com o comando; grava no Perfil', async () => {
+    await mount()
+    const section = root.querySelector('section[aria-labelledby="pxa-sec-conexaomcp"]')!
+    const group = section.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Modo de envio"]')!
+    expect(group).not.toBeNull()
+    const radios = [...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')]
+    const label = (r: HTMLInputElement) => r.closest('label')!.textContent!.trim()
+    expect(radios.map(label)).toEqual(['Copiar pedido', 'Canal do Claude Code'])
+    expect(radios[0]!.checked).toBe(true)
+    expect(section.querySelector('code')!.textContent).toBe('claude --dangerously-load-development-channels server:pxa')
+    expect(section.textContent).toContain('prévia de pesquisa')
+    radios[1]!.click()
+    await vi.waitFor(async () => expect((await stored()).sendMode).toBe('channel'))
+  })
 })

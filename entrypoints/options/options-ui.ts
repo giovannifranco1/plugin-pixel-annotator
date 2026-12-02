@@ -1,6 +1,7 @@
 import { isValidPort, MAX_PORT, MIN_PORT, normalizeOrigin } from '@/lib/bridge-protocol'
 import type { BridgeStatus, PairResult, ProbeResult, PxaMessage } from '@/lib/messages'
-import { defaultProfile, ERROR_WINDOWS, type ErrorWindowMs, type Profile, type ThemeId } from '@/lib/profile'
+import { toneOf } from '@/lib/bridge-client'
+import { defaultProfile, ERROR_WINDOWS, type ErrorWindowMs, type Profile, type SendMode, type ThemeId } from '@/lib/profile'
 import type { ProfileStorage } from '@/lib/profile-storage'
 import { isVariantCount, VARIANT_COUNTS } from '@/lib/types'
 import { el } from '../annotator.content/ui/dom'
@@ -31,22 +32,23 @@ const noServerText = (port: number) => `Nenhum servidor PxA respondeu na porta $
 const pairErrorText = (reason: string, port: number) =>
   reason === 'no-server' ? noServerText(port) : (PAIR_ERRORS[reason] ?? 'Não deu para parear. Peça um novo código ao Claude.')
 
+/** Comando da sessão do Claude Code que recebe o canal do PxA (ENVI-01). */
+export const CHANNEL_COMMAND = 'claude --dangerously-load-development-channels server:pxa'
+const SEND_MODE_LABELS: Record<SendMode, string> = { copy: 'Copiar pedido', channel: 'Canal do Claude Code' }
+
 const WINDOW_LABELS: Record<ErrorWindowMs, string> = { 30_000: '30 s', 60_000: '1 min', 300_000: '5 min' }
 const SITE_ERROR = 'Use uma origem como http://localhost:3000'
 const PORT_ERROR = `Use uma porta entre ${MIN_PORT} e ${MAX_PORT}`
 
-type Tone = 'ok' | 'wait' | 'idle' | 'alert'
-
-/** Texto e cor da bolinha de cada estado da ponte. `secs`: segundos até a próxima tentativa. */
-function describe(s: BridgeStatus, secs: number | null): { tone: Tone; text: string } {
+/** Texto da bolinha de cada estado da ponte (a cor vem de `toneOf`). `secs`: segundos até a próxima tentativa. */
+function statusText(s: BridgeStatus, secs: number | null): string {
   switch (s.state) {
-    case 'connected': return { tone: 'ok', text: 'Conectado' }
-    case 'connecting': return { tone: 'wait', text: 'Conectando…' }
-    case 'unpaired': return { tone: 'idle', text: 'Não pareado' }
+    case 'connected': return 'Conectado'
+    case 'connecting': return 'Conectando…'
+    case 'unpaired': return 'Não pareado'
     case 'disconnected':
-      if ('retryInMs' in s) return { tone: 'wait', text: secs === null ? 'Desconectado' : `Desconectado · reconectando em ${secs}s` }
-      if (s.reason === 'replaced') return { tone: 'alert', text: 'Substituída por outro navegador' }
-      return { tone: 'alert', text: 'Versões diferentes' }
+      if ('retryInMs' in s) return secs === null ? 'Desconectado' : `Desconectado · reconectando em ${secs}s`
+      return s.reason === 'replaced' ? 'Substituída por outro navegador' : 'Versões diferentes'
   }
 }
 
@@ -165,6 +167,34 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
   const disconnectBtn = el('button', { type: 'button' }, 'Desconectar')
   disconnectBtn.addEventListener('click', () => void deps.send({ type: 'pxa:bridge-disconnect' }).then(refreshStatus, () => {}))
 
+  // ENVI-01: o que o botão "Mandar pro Claude" do Painel faz.
+  const sendModeName = `pxa-send-mode-${Math.random().toString(36).slice(2)}`
+  const sendModeInputs = (Object.keys(SEND_MODE_LABELS) as SendMode[]).map((mode) => {
+    const input = el('input', { type: 'radio', name: sendModeName, value: mode })
+    input.addEventListener('change', () => {
+      if (input.checked) void save((p) => (p.sendMode === mode ? p : { ...p, sendMode: mode }))
+    })
+    return { mode, input, label: el('label', {}, input, SEND_MODE_LABELS[mode]) }
+  })
+  const sendModeGroup = el('div', { className: 'pxa-radios' }, ...sendModeInputs.map((r) => r.label))
+  sendModeGroup.setAttribute('role', 'radiogroup')
+  sendModeGroup.setAttribute('aria-label', 'Modo de envio')
+  const sendMode = el(
+    'div',
+    {},
+    el('h3', {}, 'Modo de envio'),
+    sendModeGroup,
+    el('p', { className: 'pxa-muted' }, 'Copiar pedido: o botão copia um pedido pronto para colar no Claude Code. Funciona sempre, até sem a Ponte.'),
+    el(
+      'p',
+      { className: 'pxa-muted' },
+      'Canal do Claude Code: o pedido vai direto para a sessão, que começa a trabalhar sozinha. É prévia de pesquisa do Claude Code: ' +
+        'abra a sessão com o comando abaixo (ele mostra um aviso em tela cheia). Em org Team/Enterprise, um Owner precisa ativar Channels. ' +
+        'Sem o canal a mensagem some sem aviso.',
+    ),
+    el('code', {}, CHANNEL_COMMAND),
+  )
+
   const connection = section(
     'Conexão MCP',
     statusBox,
@@ -173,6 +203,7 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
     pairBox,
     el('div', { className: 'pxa-row' }, el('label', { className: 'pxa-field' }, 'Porta', portInput), probeBtn, disconnectBtn, probeResult),
     portError,
+    sendMode,
   )
   const reconnectRow = reconnectBtn.parentElement!
 
@@ -263,6 +294,7 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
     resolve.input.checked = p.claude.resolve
     preview.input.checked = p.claude.preview
     variantsSelect.value = String(p.claude.variants)
+    for (const r of sendModeInputs) r.input.checked = r.mode === p.sendMode
     shot.input.checked = p.capture.shot
     css.input.checked = p.capture.css
     errors.input.checked = p.capture.errors
@@ -283,9 +315,8 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
 
   function paintStatus() {
     const secs = retryAt === null ? null : Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
-    const { tone, text } = describe(status, secs)
-    dot.dataset.tone = tone
-    statusLabel.textContent = text
+    dot.dataset.tone = toneOf(status)
+    statusLabel.textContent = statusText(status, secs)
   }
 
   function setStatus(s: BridgeStatus) {
