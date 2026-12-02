@@ -1,4 +1,4 @@
-import type { Annotation, Stroke } from './types'
+import { isVariant, isVariantCount, MAX_VARIANTS, type Annotation, type Stroke, type VariantRound } from './types'
 import { shotFiles } from './export-names'
 
 export const SCHEMA_VERSION = 1
@@ -69,6 +69,30 @@ function dropInvalidResolution(a: Record<string, unknown>): Record<string, unkno
   return rest
 }
 
+const FINAL_KINDS: ReadonlySet<unknown> = new Set(['nenhuma', 'sem resposta', 'dispensado', 'substituído'])
+
+function isVariantRound(v: unknown): v is VariantRound {
+  if (!isObj(v) || !isStr(v.at) || !isVariantCount(v.requested)) return false
+  const { variants, outcome } = v
+  if (!Array.isArray(variants) || variants.length < 1 || variants.length > MAX_VARIANTS) return false
+  if (!variants.every(isVariant)) return false
+  if (!isObj(outcome)) return false
+  if (outcome.kind === 'escolhida') return Number.isInteger(outcome.index) && (outcome.index as number) >= 0 && (outcome.index as number) < variants.length
+  if (outcome.kind === 'misturar') return isStr(outcome.text)
+  return FINAL_KINDS.has(outcome.kind)
+}
+
+/** `variantCount`/`variantRounds` são opcionais (HIST-04, QTDE-04): o inválido some, a anotação fica. */
+function dropInvalidVariants(a: Record<string, unknown>): Record<string, unknown> {
+  const { variantCount, variantRounds, ...rest } = a
+  const rounds = Array.isArray(variantRounds) ? variantRounds.filter(isVariantRound) : []
+  return {
+    ...rest,
+    ...(isVariantCount(variantCount) ? { variantCount } : {}),
+    ...(rounds.length ? { variantRounds: rounds } : {}),
+  }
+}
+
 /** Valida o `pxa.json` (IMPO-02) com mensagens que o dev entende. */
 export function parseManifest(text: string): ParsedManifest {
   const invalid: ParsedManifest = { ok: false, error: 'pxa.json inválido.' }
@@ -83,6 +107,6 @@ export function parseManifest(text: string): ParsedManifest {
     return isNum(data.schemaVersion) ? { ok: false, error: `pxa.json com versão ${data.schemaVersion} desconhecida.` } : invalid
   }
   if (!isStr(data.origin) || !Array.isArray(data.annotations) || !data.annotations.every(isManifestAnnotation)) return invalid
-  const annotations = (data.annotations as Array<Record<string, unknown>>).map(dropInvalidResolution)
+  const annotations = (data.annotations as Array<Record<string, unknown>>).map((a) => dropInvalidVariants(dropInvalidResolution(a)))
   return { ok: true, manifest: { ...data, annotations } as unknown as PxaManifest }
 }

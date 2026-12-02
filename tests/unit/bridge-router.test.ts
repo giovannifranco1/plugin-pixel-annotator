@@ -105,11 +105,30 @@ describe('bridge-router', () => {
   })
 
   test('CONF-03 highlight/resolve desligados respondem disabled sem tocar na aba', async () => {
-    const { fromTab, router, tabSend } = setup({ profile: { claude: { highlight: false, resolve: false } } })
+    const { fromTab, router, tabSend } = setup({ profile: { claude: { ...defaultProfile().claude, highlight: false, resolve: false } } })
     await fromTab(1, { type: 'pxa:bridge-state', state: info() })
     expect(await router.onRequest(req({ op: 'highlight' }))).toEqual({ t: 'res', id: 'r1', ok: false, error: 'disabled:highlight' })
     expect(await router.onRequest(req({ op: 'resolve' }))).toEqual({ t: 'res', id: 'r1', ok: false, error: 'disabled:resolve' })
     expect(tabSend).not.toHaveBeenCalled()
+  })
+
+  test('SEGC-03 preview/variants com Pré-visualizar CSS desligado respondem disabled:preview sem tocar na aba', async () => {
+    const { fromTab, router, tabSend } = setup({ profile: { claude: { ...defaultProfile().claude, preview: false } } })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(await router.onRequest(req({ op: 'preview', args: { css: 'x', message: 'm', id: 'a1' } }))).toEqual({ t: 'res', id: 'r1', ok: false, error: 'disabled:preview' })
+    expect(await router.onRequest(req({ op: 'variants', args: { id: 'a1', variants: [] } }))).toEqual({ t: 'res', id: 'r1', ok: false, error: 'disabled:preview' })
+    expect(tabSend).not.toHaveBeenCalled()
+  })
+
+  test('SEGC-03 preview/variants ligados vão para a aba; site fora da lista continua site-blocked', async () => {
+    const { fromTab, router, tabSend } = setup({ reply: () => ({ ok: true, data: { kind: 'nenhuma' } }) })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    const args = { id: 'a1', variants: [{ label: 'A', why: 'w', css: '.a{}' }] }
+    expect(await router.onRequest(req({ op: 'variants', args }))).toEqual({ t: 'res', id: 'r1', ok: true, data: { kind: 'nenhuma' } })
+    expect(tabSend).toHaveBeenCalledWith(1, { type: 'pxa:bridge-req', op: 'variants', args })
+    const blocked = setup({ profile: { sites: ['http://outro:8080'] } })
+    await blocked.fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(await blocked.router.onRequest(req({ op: 'preview', args: {} }))).toEqual({ t: 'res', id: 'r1', ok: false, error: 'site-blocked' })
   })
 
   test('CONF-03 com as ações ligadas o pedido vai para a aba e a resposta volta com o id', async () => {
@@ -152,7 +171,7 @@ describe('bridge-router', () => {
   })
 
   test('LER-07 bridge-reopen de uma aba manda reopen às outras abas da origem mesmo com claude.resolve desligado', async () => {
-    const { fromTab, tabSend } = setup({ profile: { claude: { highlight: true, resolve: false } } })
+    const { fromTab, tabSend } = setup({ profile: { claude: { ...defaultProfile().claude, resolve: false } } })
     await fromTab(1, { type: 'pxa:bridge-state', state: info() })
     await fromTab(2, { type: 'pxa:bridge-state', state: info() })
     await fromTab(3, { type: 'pxa:bridge-state', state: info({ origin: 'http://outro:8080', url: 'http://outro:8080/' }) })

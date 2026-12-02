@@ -69,6 +69,50 @@ describe('store', () => {
     expect(s.reopen('nada')).toBe(false)
   })
 
+  test('QTDE-01 update grava a quantidade de variantes, mexe em updatedAt e notifica; undefined tira o campo', () => {
+    let t = new Date('2026-11-13T12:00:00Z')
+    const s = createStore(() => t, () => 'id-1')
+    const a = s.add(draft())
+    s.markExported()
+    const l = vi.fn()
+    s.subscribe(l)
+    t = new Date('2026-12-02T10:00:00Z')
+    s.update(a.id, { variantCount: 3 })
+    expect(s.get(a.id)!.variantCount).toBe(3)
+    expect(s.get(a.id)!.updatedAt).toBe('2026-12-02T10:00:00.000Z')
+    expect(l).toHaveBeenCalledTimes(1)
+    expect(s.isDirty()).toBe(true)
+    s.update(a.id, { note: 'outra', variantCount: undefined })
+    expect('variantCount' in s.get(a.id)!).toBe(false)
+    expect(s.get(a.id)!.note).toBe('outra')
+    s.update('nada', { variantCount: 2 })
+    expect(s.list().every((x) => x.id === a.id)).toBe(true)
+    expect(l).toHaveBeenCalledTimes(3)
+  })
+
+  test('HIST-01 addRound acrescenta a Rodada com data, sem mexer em updatedAt', () => {
+    let t = new Date('2026-11-13T12:00:00Z')
+    const s = createStore(() => t, () => 'id-1')
+    const a = s.add(draft())
+    s.markExported()
+    const l = vi.fn()
+    s.subscribe(l)
+    t = new Date('2026-12-02T10:00:00Z')
+    const variants = [{ label: 'Mais ar', why: 'padding maior', css: '.b { padding: 16px }' }, { label: 'Compacto', why: 'menos', css: '.b { padding: 4px }' }]
+    expect(s.addRound(a.id, { requested: 2, variants, outcome: { kind: 'escolhida', index: 1 } })).toBe(true)
+    t = new Date('2026-12-02T10:05:00Z')
+    expect(s.addRound(a.id, { requested: 2, variants, outcome: { kind: 'misturar', text: 'cor do A com o espaço do B' } })).toBe(true)
+    const b = s.get(a.id)!
+    expect(b.variantRounds).toEqual([
+      { at: '2026-12-02T10:00:00.000Z', requested: 2, variants, outcome: { kind: 'escolhida', index: 1 } },
+      { at: '2026-12-02T10:05:00.000Z', requested: 2, variants, outcome: { kind: 'misturar', text: 'cor do A com o espaço do B' } },
+    ])
+    expect(b.updatedAt).toBe('2026-11-13T12:00:00.000Z')
+    expect(l).toHaveBeenCalledTimes(2)
+    expect(s.isDirty()).toBe(true)
+    expect(s.addRound('nada', { requested: 1, variants, outcome: { kind: 'nenhuma' } })).toBe(false)
+  })
+
   test('EXPO-05 clear apaga tudo', () => {
     const s = mk()
     s.add(draft()); s.add(draft())

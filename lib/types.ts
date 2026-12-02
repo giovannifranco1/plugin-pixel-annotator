@@ -49,6 +49,43 @@ export interface Annotation {
   drawing?: Drawing // DESE-03; `shot` continua sendo o original
   importedFrom?: ImportedFrom // IMPO-03
   resolution?: { summary: string; at: string } // RESO-01; ausente = aberta
+  variantCount?: VariantCount // QTDE-01; ausente = 1 (QTDE-04)
+  variantRounds?: VariantRound[] // HIST-01; só com ≥1 Rodada
+}
+
+/** Quantas variantes o dev pede ao Claude por anotação (QTDE-01). */
+export type VariantCount = 1 | 2 | 3 | 4
+export const VARIANT_COUNTS: readonly VariantCount[] = [1, 2, 3, 4]
+export const isVariantCount = (v: unknown): v is VariantCount => VARIANT_COUNTS.includes(v as VariantCount)
+/** Teto de variantes por Rodada (VARI-01): o maior `VariantCount`. */
+export const MAX_VARIANTS = VARIANT_COUNTS.length
+
+/** Uma proposta do Claude: rótulo curto, porquê e o CSS (VARI-01). */
+export interface Variant {
+  label: string
+  why: string
+  css: string
+}
+/** Forma de uma `Variant` (três strings); limites de tamanho ficam com quem valida. */
+export function isVariant(v: unknown): v is Variant {
+  if (typeof v !== 'object' || v === null) return false
+  const { label, why, css } = v as Record<string, unknown>
+  return typeof label === 'string' && typeof why === 'string' && typeof css === 'string'
+}
+
+/** Desfecho de uma Rodada; `index` é a posição da escolhida em `variants` (0 = A). */
+export type RoundOutcome =
+  | { kind: 'escolhida'; index: number }
+  | { kind: 'nenhuma' }
+  | { kind: 'misturar'; text: string }
+  | { kind: 'sem resposta' | 'dispensado' | 'substituído' }
+
+/** Um pedido de variantes do Claude para a anotação e o que o dev fez (HIST-01). */
+export interface VariantRound {
+  at: string // ISO
+  requested: VariantCount // quantas o dev tinha pedido na hora
+  variants: Variant[]
+  outcome: RoundOutcome
 }
 
 export type PageErrorKind = 'console' | 'exception' | 'rejection' | 'network'

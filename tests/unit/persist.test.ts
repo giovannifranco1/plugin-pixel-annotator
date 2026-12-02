@@ -52,6 +52,22 @@ describe('persistência (PERS-01)', () => {
     expect(reloaded.get(a.id)!.resolution?.summary).toBe('feito')
   })
 
+  test('HIST-01 Rodada e quantidade de variantes sobrevivem à persistência', async () => {
+    const { store, batches } = setup(undefined, () => new Date('2026-12-02T10:00:00Z'))
+    const a = store.add(draft())
+    await settle()
+    store.update(a.id, { variantCount: 3 })
+    store.addRound(a.id, { requested: 3, variants: [{ label: 'A', why: 'w', css: '.x{color:red}' }], outcome: { kind: 'nenhuma' } })
+    await settle()
+    const saved = batches.at(-1)!.put
+    expect(saved.map((x) => x.id)).toEqual([a.id])
+    const reloaded = createStore(undefined, uuid, { items: saved, meta: { nextNumber: 2, dirty: true } })
+    expect(reloaded.get(a.id)!.variantCount).toBe(3)
+    expect(reloaded.get(a.id)!.variantRounds).toEqual([
+      { at: '2026-12-02T10:00:00.000Z', requested: 3, variants: [{ label: 'A', why: 'w', css: '.x{color:red}' }], outcome: { kind: 'nenhuma' } },
+    ])
+  })
+
   test('excluir e limpar viram del; exportar grava só o meta', async () => {
     const { store, batches } = setup()
     const a = store.add(draft())

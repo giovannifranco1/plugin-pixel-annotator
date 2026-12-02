@@ -3,16 +3,16 @@ import { CATEGORY_ICON } from './viewport'
 import { compactCss } from './css-filter'
 import { originalShotName, shotName } from './export-names'
 import { OUTER_HTML_LIMIT } from './outer-html'
-import { hostOf, pad } from './format'
+import { hostOf, pad, plural, variantLetter } from './format'
 import { errorCountLabel, errorText } from './error-log'
-import type { PageError } from './types'
+import type { PageError, RoundOutcome, VariantRound } from './types'
 
 export interface MarkdownMeta {
   origin: string
   generatedAt: Date
 }
 
-function formatDateTime(d: Date): string {
+export function formatDateTime(d: Date): string {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
@@ -86,6 +86,54 @@ function resolvedLine(a: Annotation, blank = false): string[] {
   return [`**Resolvida** (${day}): ${a.resolution.summary}`, ...(blank ? [''] : [])]
 }
 
+/** Desfecho de uma Rodada em PT-BR (feedback.md, Painel). */
+export function outcomeText(o: RoundOutcome): string {
+  switch (o.kind) {
+    case 'escolhida': return `escolhida: ${variantLetter(o.index)}`
+    case 'nenhuma': return 'nenhuma serviu'
+    case 'misturar': return 'misturar'
+    case 'sem resposta': return 'sem resposta'
+    case 'dispensado': return 'dispensada'
+    case 'substituído': return 'substituída por outra rodada'
+  }
+}
+
+/** Linha "Variantes pedidas" (QTDE-03): só quando o dev pediu mais de 1. */
+function requestedLine(a: Annotation): string[] {
+  return (a.variantCount ?? 1) > 1 ? [`- **Variantes pedidas:** ${a.variantCount}`] : []
+}
+
+function roundLines(r: VariantRound, n: number): string[] {
+  const count = plural(r.variants.length, 'variante', 'variantes')
+  const asked = r.requested !== r.variants.length ? ` (o dev pediu ${r.requested})` : ''
+  const chosen = r.outcome.kind === 'escolhida' ? r.outcome.index : -1
+  const lines = [`**Rodada ${n}** · ${formatDateTime(new Date(r.at))} · ${count}${asked} · ${outcomeText(r.outcome)}`, '']
+  if (r.outcome.kind === 'misturar') lines.push(...r.outcome.text.split('\n').map((l) => `> ${l}`), '')
+  r.variants.forEach((v, i) => {
+    lines.push(`**${variantLetter(i)} — ${v.label}${i === chosen ? ' (escolhida)' : ''}:** ${v.why}`, '', fenced(v.css, 'css'), '')
+  })
+  return lines
+}
+
+/** Seção "Variantes" (HIST-03/05): rodadas com o CSS de cada variante, a escolhida e o Misturar…. */
+function variantLines(a: Annotation): string[] {
+  if (!a.variantRounds?.length) return []
+  return ['### Variantes', '', ...a.variantRounds.flatMap((r, i) => roundLines(r, i + 1))]
+}
+
+/** Resumo de uma linha das rodadas para o "Copiar markdown". */
+function compactRoundsLine(rounds: readonly VariantRound[] | undefined): string[] {
+  const last = rounds?.at(-1)
+  if (!rounds || !last) return []
+  return [`**Variantes:** ${plural(rounds.length, 'rodada', 'rodadas')} · última: ${roundSummary(last)}`]
+}
+
+/** Desfecho curto de uma Rodada, com o rótulo da escolhida: `escolhida B "Azul"` (HIST-02). */
+export function roundSummary(r: VariantRound): string {
+  const o = r.outcome
+  return o.kind === 'escolhida' ? `escolhida ${variantLetter(o.index)} "${r.variants[o.index]?.label ?? ''}"` : outcomeText(o)
+}
+
 /** Bloco de uma anotação no feedback.md; também é o texto do `get_annotation` (LER-02). */
 export function section(a: Annotation, opts: SectionOptions = {}): string {
   const v = a.viewport
@@ -102,6 +150,7 @@ export function section(a: Annotation, opts: SectionOptions = {}): string {
     `- **Seletor:** ${inlineCode(a.selector)}`,
     `- **Viewport:** ${v.width}×${v.height} · DPR ${v.dpr} · ${v.orientation}`,
     printLine(a, opts.print ?? 'file'),
+    ...requestedLine(a),
     '',
     '**Nota:**',
     '',
@@ -116,6 +165,7 @@ export function section(a: Annotation, opts: SectionOptions = {}): string {
     '',
     fenced(a.outerHtml, 'html'),
     '',
+    ...variantLines(a),
     '---',
   ].join('\n')
 }
@@ -152,8 +202,9 @@ export function renderCompactMarkdown(annotations: readonly Annotation[], meta: 
     }
     where.push(inlineCode(a.selector))
     if (a.errors?.length) where.push(errorCountLabel(a.errors.length))
+    if ((a.variantCount ?? 1) > 1) where.push(`${a.variantCount} variantes pedidas`)
     lines.push(`- **#${a.number}** ${a.note.split('\n').join('\n  ')}`, `  ${where.join(' · ')}`)
-    for (const l of resolvedLine(a)) lines.push(`  ${l.split('\n').join('\n  ')}`)
+    for (const l of [...resolvedLine(a), ...compactRoundsLine(a.variantRounds)]) lines.push(`  ${l.split('\n').join('\n  ')}`)
   }
   return lines.join('\n') + '\n'
 }

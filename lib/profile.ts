@@ -1,4 +1,5 @@
 import { DEFAULT_PORT, isRecord, isValidPort, normalizeOrigin } from '@/lib/bridge-protocol'
+import { isVariantCount, type VariantCount } from '@/lib/types'
 
 /** Chave do Perfil em `storage.local`: é do dev, não do site. */
 export const PROFILE_KEY = 'pxa:profile'
@@ -18,8 +19,11 @@ export interface Profile {
   lastSeenVersion?: string
   /** Porta do servidor MCP local (CONE-01). */
   bridgePort: number
-  /** O que o Claude pode fazer nas abas (CONF-03). */
-  claude: { highlight: boolean; resolve: boolean }
+  /**
+   * O que o Claude pode fazer nas abas (CONF-03). `preview`: Pré-visualizar CSS (SEGC-03);
+   * `variants`: Variantes padrão do editor de nota (QTDE-02).
+   */
+  claude: { highlight: boolean; resolve: boolean; preview: boolean; variants: VariantCount }
   /** Origens liberadas para a ponte, normalizadas; vazio = todas (SITE-01). */
   sites: string[]
   /** O que a captura guarda por anotação (CAPT-01/02). */
@@ -35,7 +39,7 @@ export function defaultProfile(): Profile {
     theme: 'padrao',
     sound: false,
     bridgePort: DEFAULT_PORT,
-    claude: { highlight: true, resolve: true },
+    claude: { highlight: true, resolve: true, preview: true, variants: 1 },
     sites: [],
     capture: { shot: true, css: true, errors: true, errorWindowMs: 60_000 },
   }
@@ -55,6 +59,8 @@ export function normalizeProfile(raw: unknown): Profile {
   if (isRecord(raw.claude)) {
     if (typeof raw.claude.highlight === 'boolean') p.claude.highlight = raw.claude.highlight
     if (typeof raw.claude.resolve === 'boolean') p.claude.resolve = raw.claude.resolve
+    if (typeof raw.claude.preview === 'boolean') p.claude.preview = raw.claude.preview
+    if (isVariantCount(raw.claude.variants)) p.claude.variants = raw.claude.variants
   }
   if (Array.isArray(raw.sites)) {
     const seen = new Set<string>()
