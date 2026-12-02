@@ -20,7 +20,7 @@ export type PxaMessage =
   | { type: 'pxa:open-options' }
   // Ponte MCP — background → aba. Resposta: `BridgeReqResponse`.
   | { type: 'pxa:bridge-req'; op: ReqOp; args: unknown }
-  // Página de Configurações → background
+  // Configurações (página de opções ou janela na aba) → background
   /** Resposta: `BridgeStatus`. */
   | { type: 'pxa:bridge-status' }
   /** Resposta: `PairResult`. */
@@ -31,7 +31,7 @@ export type PxaMessage =
   | { type: 'pxa:bridge-disconnect' }
   /** Resposta: `BridgeAck`. */
   | { type: 'pxa:bridge-reconnect' }
-  // Background → página de Configurações (broadcast a cada mudança de status)
+  // Background → página de Configurações (broadcast) e abas ligadas (janela de Configurações, JANE-04), a cada mudança de status
   | { type: 'pxa:bridge-status-changed'; status: BridgeStatus }
 export type ToggleResponse = { active: boolean }
 export type CaptureResponse = { dataUrl: string } | { error: string }

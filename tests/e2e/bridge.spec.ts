@@ -13,7 +13,10 @@ import {
   items,
   listAnnotations,
   markers,
+  openOptions,
+  openSettingsWindow,
   pair,
+  pairIn,
   pngSize,
   pxa,
   startMcp,
@@ -205,3 +208,82 @@ test('CAPT-01 com Print desligado a anotação nova chega sem imagem', async ({ 
   expect(toolText(res)).toContain('sem print')
   expect(res.content.some((c) => c.type === 'image')).toBe(false)
 })
+
+test('JANE-01..07 Configurações em janela pelo ⋮: arrasta, pareia sem sair da página e grava no Perfil', async ({ context, sw, page, toggle, server }) => {
+  await page.goto(`${BASE}/index.html`)
+  await toggle(page)
+  const pagesBefore = context.pages().length
+  const win = await openSettingsWindow(page)
+  expect(context.pages()).toHaveLength(pagesBefore) // JANE-01: sem aba nova
+  for (const name of ['Conexão MCP', 'Claude pode…', 'Sites liberados', 'Captura', 'Perfil']) {
+    await expect(win.getByRole('heading', { name, exact: true })).toBeVisible()
+  }
+  await expect(win).toHaveCSS('background-color', 'rgb(255, 250, 240)') // --pxa-paper do Padrão, não a página
+
+  // JANE-02: arrasta pela barra do título.
+  const before = (await win.boundingBox())!
+  const head = (await win.locator('header').boundingBox())!
+  await page.mouse.move(head.x + 40, head.y + head.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(head.x + 240, head.y + head.height / 2 + 30, { steps: 5 })
+  await page.mouse.up()
+  const after = (await win.boundingBox())!
+  expect(Math.round(after.x - before.x)).toBe(200)
+  expect(Math.round(after.y - before.y)).toBe(30)
+
+  // JANE-04/JANE-07: pareia digitando na janela; nada vira anotação e o status chega sem reabrir.
+  await pairIn(win, server.mcp, server.port)
+  await expect(win.getByRole('button', { name: 'Desconectar', exact: true })).toBeVisible()
+  await expect(pxa(page).locator('.pxa-editor')).toHaveCount(0)
+  await expect(items(page)).toHaveCount(0)
+  expect(await listAnnotations(server.mcp)).toEqual([])
+
+  // JANE-04: o servidor cai e a janela mostra o status novo sozinha.
+  await server.stop()
+  await expect(bridgeStatus(win)).toContainText('Desconectado')
+
+  // JANE-03: a mudança grava no Perfil e a página de opções vê.
+  await win.getByLabel('Print', { exact: true }).uncheck()
+  await expect.poll(() => sw.evaluate(async () => (await (globalThis as any).chrome.storage.local.get('pxa:profile'))['pxa:profile']?.capture?.shot)).toBe(false)
+  const options = await openOptions(context, sw)
+  await expect(options.getByLabel('Print', { exact: true })).not.toBeChecked()
+
+  // JANE-06: "Abrir numa aba" abre a página de opções (reserva). Com ela já aberta o navegador só a focaria.
+  await options.close()
+  await page.bringToFront()
+  const [tab] = await Promise.all([context.waitForEvent('page'), win.getByRole('button', { name: 'Abrir numa aba', exact: true }).click()])
+  await expect(tab.getByRole('heading', { name: 'Configurações do PxA' })).toBeVisible()
+
+  // JANE-02: Esc fecha.
+  await page.bringToFront()
+  await win.getByLabel('Porta').focus()
+  await page.keyboard.press('Escape')
+  await expect(win).toBeHidden()
+})
+
+test('JANE-05/JANE-08/JANE-09 tema Noite na janela troca o Painel; cabe em 390px; desligar fecha', async ({ page, toggle }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${BASE}/index.html`)
+  await toggle(page)
+  // No mobile o Painel nasce recolhido; o ⋮ continua no cabeçalho.
+  const win = await openSettingsWindow(page)
+  const box = (await win.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(390)
+  expect(box.y + box.height).toBeLessThanOrEqual(844)
+  const close = win.getByRole('button', { name: 'Fechar configurações' })
+  await expect(close).toBeInViewport()
+  // Rolagem interna: o Perfil (última seção) chega rolando o corpo da janela.
+  const body = win.locator('.pxa-settings-body')
+  expect(await body.evaluate((b) => b.scrollHeight > b.clientHeight)).toBe(true)
+
+  await win.getByLabel('Tema').selectOption('noite')
+  await expect(win).toHaveCSS('background-color', 'rgb(27, 23, 38)')
+  await expect(pxa(page).locator('.pxa-panel')).toHaveCSS('background-color', 'rgb(27, 23, 38)')
+  await expect(page.locator('html')).not.toHaveAttribute('data-pxa-theme', /.*/)
+  await expect(close).toBeInViewport()
+
+  await toggle(page) // JANE-09
+  await expect(win).toBeHidden()
+})
+

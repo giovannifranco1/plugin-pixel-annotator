@@ -105,7 +105,8 @@ export function createFun(ui: UiHost, store: AnnotationStore, mount: PanelMount,
       // Passivo: nunca preventDefault/stopPropagation, a página recebe todas as teclas (EGG-02).
       const onKey = (e: KeyboardEvent) => {
         wake()
-        const inEditor = e.composedPath().some((n) => n instanceof Element && n.classList.contains('pxa-editor'))
+        // Digitando no editor de nota ou na janela de Configurações (JANE-07): não conta.
+        const inEditor = e.composedPath().some((n) => n instanceof Element && (n.classList.contains('pxa-editor') || n.classList.contains('pxa-settings')))
         if (!inEditor && konami(e.key)) {
           party()
           play('jingle')
