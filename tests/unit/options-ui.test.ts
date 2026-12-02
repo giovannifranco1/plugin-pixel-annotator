@@ -206,7 +206,7 @@ describe('options-ui', () => {
       box.dispatchEvent(new Event('change'))
     }
     toggle('Destacar elemento')
-    await expect.poll(async () => (await stored()).claude).toEqual({ highlight: false, resolve: true })
+    await expect.poll(async () => (await stored()).claude).toEqual({ highlight: false, resolve: true, preview: true, variants: 1 })
     toggle('Print')
     toggle('Erros do console')
     await expect.poll(async () => (await stored()).capture).toEqual({ shot: false, css: true, errors: false, errorWindowMs: 60_000 })
@@ -217,6 +217,29 @@ describe('options-ui', () => {
     await expect.poll(async () => (await stored()).capture.errorWindowMs).toBe(300_000)
     toggle('Som')
     await expect.poll(async () => (await stored()).sound).toBe(true)
+  })
+
+  test('SEGC-03 Pré-visualizar CSS em "Claude pode…": ligado por padrão, desligar grava no Perfil', async () => {
+    await mount()
+    const box = labeled('Pré-visualizar CSS')
+    expect(box.closest('section')!.querySelector('h2')!.textContent).toBe('Claude pode…')
+    expect(box.checked).toBe(true)
+    box.checked = false
+    box.dispatchEvent(new Event('change'))
+    await expect.poll(async () => (await stored()).claude.preview).toBe(false)
+  })
+
+  test('QTDE-02 Variantes padrão (1–4) em "Claude pode…" grava no Perfil e acompanha outra aba', async () => {
+    await mount()
+    const select = labeled('Variantes padrão')
+    expect(select.closest('section')!.querySelector('h2')!.textContent).toBe('Claude pode…')
+    expect([...select.options].map((o) => o.textContent)).toEqual(['1', '2', '3', '4'])
+    expect(select.value).toBe('1')
+    select.value = '3'
+    select.dispatchEvent(new Event('change'))
+    await expect.poll(async () => (await stored()).claude.variants).toBe(3)
+    await fakeBrowser.storage.local.set({ [PROFILE_KEY]: { ...(await stored()), claude: { ...(await stored()).claude, variants: 4 } } })
+    await expect.poll(() => select.value).toBe('4')
   })
 
   test('CONF-04 trocar tema aplica as variáveis na página', async () => {
