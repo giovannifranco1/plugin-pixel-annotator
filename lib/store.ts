@@ -32,6 +32,30 @@ export function createStore(
     emit()
   }
 
+  /** Marca como Resolvida (RESO-01); já Resolvida só troca o resumo (RESO-06). Não mexe em `updatedAt`. */
+  function resolve(id: string, summary: string): 'resolved' | 'updated' | 'missing' {
+    const found = items.find((a) => a.id === id)
+    if (!found) return 'missing'
+    const status = found.resolution ? 'updated' : 'resolved'
+    items = items.map((a) => (a.id === id ? { ...a, resolution: { summary, at: now().toISOString() } } : a))
+    dirty = true
+    emit()
+    return status
+  }
+
+  /** Volta a anotação para aberta (RESO-03). `false` se não existe ou já está aberta. */
+  function reopen(id: string): boolean {
+    if (!items.find((a) => a.id === id)?.resolution) return false
+    items = items.map((a) => {
+      if (a.id !== id) return a
+      const { resolution: _removed, ...rest } = a
+      return rest
+    })
+    dirty = true
+    emit()
+    return true
+  }
+
   return {
     add({ errors, ...rest }: AnnotationDraft, element?: Element): Annotation {
       const ts = now().toISOString()
@@ -44,6 +68,8 @@ export function createStore(
       return a
     },
     update,
+    resolve,
+    reopen,
     updateNote: (id: string, note: string): void => update(id, { note }),
     /**
      * Anotações de um .zip de outro PxA (IMPO-03/06/07): `id` já presente é ignorado, o número é

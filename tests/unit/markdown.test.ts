@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { renderCompactMarkdown, renderMarkdown } from '@/lib/markdown'
+import { renderCompactMarkdown, renderMarkdown, section } from '@/lib/markdown'
 import { annotation, TWO } from './fixtures/annotations'
 
 const meta = { origin: 'localhost:3000', generatedAt: new Date(2026, 10, 13, 14, 32) }
@@ -28,6 +28,15 @@ describe('markdown', () => {
     expect(md).toContain('- **Anotações:** 2')
     expect(md).toContain('**Para o Claude Code:**')
     expect(md).toContain('---\n\n## #1 ')
+  })
+
+  test('RESO-04 feedback.md mostra ✅ Resolvida com o resumo', () => {
+    const resolved = { ...TWO[0]!, resolution: { summary: 'padding corrigido', at: '2026-12-02T10:00:00.000Z' } }
+    const md = renderMarkdown([resolved, TWO[1]!], meta)
+    expect(md).toMatch(/## #1 .*\n\n\*\*✅ Resolvida\*\* \(2026-12-02\): padding corrigido\n/)
+    expect(md.match(/Resolvida/g)).toHaveLength(1)
+    expect(renderCompactMarkdown([resolved], meta)).toContain('**✅ Resolvida** (2026-12-02): padding corrigido')
+    expect(renderCompactMarkdown([TWO[1]!], meta)).not.toContain('Resolvida')
   })
 
   test('EXPO-02 omite componente quando null', () => {
@@ -116,5 +125,13 @@ describe('markdown', () => {
     const md = renderMarkdown([annotation(4, { importedFrom: { origin: 'https://staging.app.com', number: 3 } })], meta)
     expect(md).toContain('- **Importada de:** `staging.app.com` (#3)')
   })
-})
 
+  test('LER-02 section com print anexado troca o link do arquivo por "imagem anexada"', () => {
+    const drawing = { strokes: [], block: 2, composite: new Blob() }
+    expect(section(annotation(1, { shotPartial: true }), { print: 'attached' })).toContain('- **Print:** imagem anexada (print parcial)\n')
+    expect(section(annotation(3, { drawing }), { print: 'attached' })).toContain('- **Print:** imagem anexada (com desenho)\n')
+    expect(section(annotation(2, { shot: null }), { print: 'attached' })).toContain('- **Print:** indisponível')
+    expect(section(annotation(2), { print: 'too-big' })).toContain('- **Print:** não enviado (grande demais)')
+    expect(section(annotation(1))).toContain('](shots/01.png)')
+  })
+})

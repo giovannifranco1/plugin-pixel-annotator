@@ -31,6 +31,44 @@ describe('store', () => {
     expect({ ...b, note: a.note, updatedAt: a.updatedAt }).toEqual(a)
   })
 
+  test('RESO-01 resolve marca a anotação com resumo e data e notifica', () => {
+    let t = new Date('2026-11-13T12:00:00Z')
+    const s = createStore(() => t, () => 'id-1')
+    const a = s.add(draft())
+    const l = vi.fn()
+    s.subscribe(l)
+    t = new Date('2026-12-02T10:00:00Z')
+    expect(s.resolve(a.id, 'ajustei o padding')).toBe('resolved')
+    expect(s.get(a.id)!.resolution).toEqual({ summary: 'ajustei o padding', at: '2026-12-02T10:00:00.000Z' })
+    expect(s.get(a.id)!.updatedAt).toBe('2026-11-13T12:00:00.000Z')
+    expect(l).toHaveBeenCalledTimes(1)
+    expect(s.isDirty()).toBe(true)
+    expect(s.resolve('nada', 'x')).toBe('missing')
+  })
+
+  test('RESO-06 resolve de novo só troca o resumo e devolve \'updated\'', () => {
+    let t = new Date('2026-12-02T10:00:00Z')
+    const s = createStore(() => t, () => 'id-1')
+    const a = s.add(draft())
+    s.resolve(a.id, 'primeiro')
+    t = new Date('2026-12-02T11:00:00Z')
+    expect(s.resolve(a.id, 'segundo')).toBe('updated')
+    expect(s.get(a.id)!.resolution).toEqual({ summary: 'segundo', at: '2026-12-02T11:00:00.000Z' })
+  })
+
+  test('RESO-03 reopen remove a resolução', () => {
+    const s = mk()
+    const a = s.add(draft())
+    s.resolve(a.id, 'feito')
+    const l = vi.fn()
+    s.subscribe(l)
+    expect(s.reopen(a.id)).toBe(true)
+    expect('resolution' in s.get(a.id)!).toBe(false)
+    expect(l).toHaveBeenCalledTimes(1)
+    expect(s.reopen(a.id)).toBe(false)
+    expect(s.reopen('nada')).toBe(false)
+  })
+
   test('EXPO-05 clear apaga tudo', () => {
     const s = mk()
     s.add(draft()); s.add(draft())

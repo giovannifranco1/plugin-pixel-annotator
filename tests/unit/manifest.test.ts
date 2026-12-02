@@ -30,6 +30,23 @@ describe('manifest', () => {
     expect(parsed).toEqual({ ok: true, manifest: m })
   })
 
+  test('RESO-04 pxa.json leva resolution e um pxa.json sem resolution continua válido; schemaVersion 1', () => {
+    const resolution = { summary: 'feito', at: '2026-12-02T10:00:00.000Z' }
+    const m = buildManifest([annotation(1, { resolution }), annotation(2)], meta)
+    expect(m.schemaVersion).toBe(1)
+    expect(m.annotations[0]!.resolution).toEqual(resolution)
+    expect('resolution' in m.annotations[1]!).toBe(false)
+    expect(parseManifest(JSON.stringify(m))).toEqual({ ok: true, manifest: m })
+    const bad = JSON.parse(JSON.stringify(m))
+    bad.annotations[0].resolution = { summary: 5 }
+    const parsed = parseManifest(JSON.stringify(bad))
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) {
+      expect('resolution' in parsed.manifest.annotations[0]!).toBe(false)
+      expect(parsed.manifest.annotations[0]!.id).toBe('id-1')
+    }
+  })
+
   test('IMPO-02 JSON inválido', () => {
     expect(parseManifest('{nada')).toEqual({ ok: false, error: 'pxa.json inválido.' })
   })

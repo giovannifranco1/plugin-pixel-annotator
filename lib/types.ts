@@ -48,6 +48,7 @@ export interface Annotation {
   errors?: PageError[] // só com ≥1 erro (ERRO-03)
   drawing?: Drawing // DESE-03; `shot` continua sendo o original
   importedFrom?: ImportedFrom // IMPO-03
+  resolution?: { summary: string; at: string } // RESO-01; ausente = aberta
 }
 
 export type PageErrorKind = 'console' | 'exception' | 'rejection' | 'network'
