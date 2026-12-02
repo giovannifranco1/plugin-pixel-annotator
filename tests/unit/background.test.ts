@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { fakeBrowser } from 'wxt/testing/fake-browser'
-import background, { navigateForFocus, onTabUpdated, toggle } from '@/entrypoints/background'
+import background, { BRIDGE_TOKEN_KEY, getBridgeToken, navigateForFocus, onTabUpdated, setBridgeToken, toggle } from '@/entrypoints/background'
 import type { MockInstance } from 'vitest'
 import { ANNOTATOR_FILE, BLOCKED_TITLE, PROBE_FILE } from '@/lib/messages'
 
@@ -103,5 +103,32 @@ describe('background', () => {
     expect(listener({ type: 'pxa:capture' }, {}, sendResponse)).toBe(true)
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ dataUrl: 'data:image/png;base64,AAAA' }))
     expect(listener({ type: 'outra' }, {}, vi.fn())).toBeUndefined()
+  })
+  test('CONF-01 pxa:open-options pelo listener abre a página de opções', async () => {
+    const add = vi.spyOn(browser.runtime.onMessage, 'addListener')
+    const open = spy(browser.runtime, 'openOptionsPage').mockResolvedValue(undefined)
+    background.main()
+    const listener = add.mock.calls[0]![0] as (msg: unknown, sender: unknown, sendResponse: (r: unknown) => void) => unknown
+    listener({ type: 'pxa:open-options' }, { tab: { id: TAB } }, vi.fn())
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+  })
+
+  test('CONE-07 pxa:bridge-status responde via sendResponse e o listener retorna true', async () => {
+    const add = vi.spyOn(browser.runtime.onMessage, 'addListener')
+    background.main()
+    const listener = add.mock.calls[0]![0] as (msg: unknown, sender: unknown, sendResponse: (r: unknown) => void) => unknown
+    const sendResponse = vi.fn()
+    expect(listener({ type: 'pxa:bridge-status' }, {}, sendResponse)).toBe(true)
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ state: expect.any(String) })))
+  })
+
+  test('CONE-07 token da ponte fica em storage.local na chave pxa:bridge-token', async () => {
+    expect(BRIDGE_TOKEN_KEY).toBe('pxa:bridge-token')
+    expect(await getBridgeToken()).toBeNull()
+    await setBridgeToken('tok')
+    expect(await browser.storage.local.get(BRIDGE_TOKEN_KEY)).toEqual({ [BRIDGE_TOKEN_KEY]: 'tok' })
+    expect(await getBridgeToken()).toBe('tok')
+    await setBridgeToken(null)
+    expect(await getBridgeToken()).toBeNull()
   })
 })

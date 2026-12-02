@@ -1,0 +1,196 @@
+import { describe, expect, test, vi } from 'vitest'
+import { createBridgeRouter, type RouterClient } from '@/lib/bridge-router'
+import type { BridgeStatus } from '@/lib/bridge-client'
+import type { BridgeMessage, Req } from '@/lib/bridge-protocol'
+import { defaultProfile, type Profile } from '@/lib/profile'
+import type { BridgeTabInfo, PxaMessage } from '@/lib/messages'
+
+const ORIGIN = 'http://localhost:3000'
+
+function info(over: Partial<BridgeTabInfo> = {}): BridgeTabInfo {
+  return { origin: ORIGIN, url: `${ORIGIN}/app`, title: 'App', usedAt: 1, annotations: [], ...over }
+}
+
+function fakeClient(initial: BridgeStatus = { state: 'connected' }) {
+  let status = initial
+  const listeners = new Set<(s: BridgeStatus) => void>()
+  const client = {
+    sent: [] as BridgeMessage[],
+    send: vi.fn((m: BridgeMessage) => { client.sent.push(m) }),
+    status: () => status,
+    onStatus: (fn: (s: BridgeStatus) => void) => { listeners.add(fn); return () => listeners.delete(fn) },
+    wake: vi.fn(),
+    reconnect: vi.fn(),
+    pair: vi.fn(async () => ({ ok: true as const })),
+    probe: vi.fn(async () => ({ ok: true as const, ms: 3 })),
+    disconnect: vi.fn(async () => {}),
+    setStatus(s: BridgeStatus) { status = s; for (const fn of listeners) fn(s) },
+  }
+  return client satisfies RouterClient & Record<string, unknown>
+}
+
+function setup(over: { profile?: Partial<Profile>; status?: BridgeStatus; reply?: (tabId: number, msg: PxaMessage) => unknown } = {}) {
+  let profile: Profile = { ...defaultProfile(), ...over.profile }
+  const client = fakeClient(over.status)
+  const tabSend = vi.fn(async (tabId: number, msg: PxaMessage) => over.reply?.(tabId, msg) ?? { ok: true, data: { tabId } })
+  const openOptions = vi.fn(async () => {})
+  const broadcast = vi.fn()
+  const router = createBridgeRouter({ client, profile: () => profile, tabs: { send: tabSend }, openOptions, broadcast })
+  const fromTab = (tabId: number, msg: PxaMessage) => router.onMessage(msg, { tab: { id: tabId } })
+  const fromPage = (msg: PxaMessage) => router.onMessage(msg, {})
+  const setProfile = (p: Partial<Profile>) => {
+    const prev = profile
+    profile = { ...profile, ...p }
+    router.profileChanged(prev, profile)
+  }
+  return { router, client, tabSend, openOptions, broadcast, fromTab, fromPage, setProfile }
+}
+
+const req = (over: Partial<Req> = {}): Req => ({ t: 'req', id: 'r1', op: 'get', tabId: 1, args: { id: 'a1' }, ...over })
+
+describe('bridge-router', () => {
+  test('LER-03 bridge-state de aba liberada vira tab-state', async () => {
+    const { client, fromTab } = setup()
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(client.sent).toEqual([{ t: 'tab-state', tabId: 1, ...info() }])
+  })
+
+  test('SITE-01 aba de site fora da lista não é enviada e pedido para ela responde site-blocked', async () => {
+    const { client, fromTab, router, tabSend } = setup({ profile: { sites: ['http://outro:8080'] } })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(client.sent.some((m) => m.t === 'tab-state')).toBe(false)
+    expect(client.sent).toContainEqual({ t: 'tab-gone', tabId: 1 })
+    const res = await router.onRequest(req())
+    expect(res).toEqual({ t: 'res', id: 'r1', ok: false, error: 'site-blocked' })
+    expect(tabSend).not.toHaveBeenCalled()
+    router.onConnected()
+    expect(client.sent.at(-1)).toEqual({ t: 'sync', tabs: [] })
+  })
+
+  test('SITE-01 mudança em sites reenvia o sync com as abas agora liberadas', async () => {
+    const { client, fromTab, setProfile } = setup({ profile: { sites: ['http://outro:8080'] } })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    setProfile({ sites: [ORIGIN] })
+    expect(client.sent.at(-1)).toEqual({ t: 'sync', tabs: [{ tabId: 1, ...info() }] })
+  })
+
+  test('CONE-07 mudança em bridgePort reconecta; outra mudança não', () => {
+    const { client, setProfile } = setup()
+    setProfile({ sound: false })
+    expect(client.reconnect).not.toHaveBeenCalled()
+    expect(client.sent).toEqual([])
+    setProfile({ bridgePort: 7400 })
+    expect(client.reconnect).toHaveBeenCalledTimes(1)
+  })
+
+  test('LER-04 tabs.onRemoved e bridge-gone viram tab-gone', async () => {
+    const { client, fromTab, router } = setup()
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    await fromTab(2, { type: 'pxa:bridge-state', state: info() })
+    await fromTab(1, { type: 'pxa:bridge-gone' })
+    router.tabRemoved(2)
+    expect(client.sent.slice(2)).toEqual([{ t: 'tab-gone', tabId: 1 }, { t: 'tab-gone', tabId: 2 }])
+    expect((await router.onRequest(req({ tabId: 1 }))).ok).toBe(false)
+    router.onConnected()
+    expect(client.sent.at(-1)).toEqual({ t: 'sync', tabs: [] })
+  })
+
+  test('LER-06 ao conectar manda sync com as abas ligadas', async () => {
+    const { client, fromTab, router } = setup({ status: { state: 'connecting' } })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    await fromTab(2, { type: 'pxa:bridge-state', state: info({ title: 'Outra', usedAt: 5 }) })
+    client.sent.length = 0
+    router.onConnected()
+    expect(client.sent).toEqual([{ t: 'sync', tabs: [{ tabId: 1, ...info() }, { tabId: 2, ...info({ title: 'Outra', usedAt: 5 }) }] }])
+  })
+
+  test('CONF-03 highlight/resolve desligados respondem disabled sem tocar na aba', async () => {
+    const { fromTab, router, tabSend } = setup({ profile: { claude: { highlight: false, resolve: false } } })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(await router.onRequest(req({ op: 'highlight' }))).toEqual({ t: 'res', id: 'r1', ok: false, error: 'disabled:highlight' })
+    expect(await router.onRequest(req({ op: 'resolve' }))).toEqual({ t: 'res', id: 'r1', ok: false, error: 'disabled:resolve' })
+    expect(tabSend).not.toHaveBeenCalled()
+  })
+
+  test('CONF-03 com as ações ligadas o pedido vai para a aba e a resposta volta com o id', async () => {
+    const { fromTab, router, tabSend } = setup({
+      reply: (_tabId, msg) => (msg.type === 'pxa:bridge-req' && msg.op === 'resolve' ? { ok: false, error: 'not-found' } : { ok: true, data: 'md' }),
+    })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(await router.onRequest(req({ op: 'get' }))).toEqual({ t: 'res', id: 'r1', ok: true, data: 'md' })
+    expect(tabSend).toHaveBeenCalledWith(1, { type: 'pxa:bridge-req', op: 'get', args: { id: 'a1' } })
+    expect(await router.onRequest(req({ id: 'r2', op: 'resolve', args: { id: 'x', summary: 's' } }))).toEqual({ t: 'res', id: 'r2', ok: false, error: 'not-found' })
+  })
+
+  test('DEST-05 pedido para aba não ligada responde not-linked', async () => {
+    const { router, tabSend } = setup()
+    expect(await router.onRequest(req({ tabId: 99 }))).toEqual({ t: 'res', id: 'r1', ok: false, error: 'not-linked' })
+    expect(tabSend).not.toHaveBeenCalled()
+  })
+
+  test('DEST-05 aba que sumiu sem avisar: o envio falha, responde not-linked e manda tab-gone', async () => {
+    const { client, fromTab, router, tabSend } = setup()
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    tabSend.mockRejectedValueOnce(new Error('Receiving end does not exist'))
+    expect(await router.onRequest(req())).toEqual({ t: 'res', id: 'r1', ok: false, error: 'not-linked' })
+    expect(client.sent.at(-1)).toEqual({ t: 'tab-gone', tabId: 1 })
+  })
+
+  test('CONF-01 pxa:open-options abre a página de opções', async () => {
+    const { fromTab, openOptions } = setup()
+    await fromTab(1, { type: 'pxa:open-options' })
+    expect(openOptions).toHaveBeenCalledTimes(1)
+  })
+
+  test('LER-06 background reiniciado: ping de aba desconhecida responde resend e o estado reenviado entra no sync', async () => {
+    const { client, fromTab, router } = setup()
+    expect(await fromTab(1, { type: 'pxa:bridge-ping' })).toEqual({ resend: true })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(await fromTab(1, { type: 'pxa:bridge-ping' })).toEqual({ resend: false })
+    router.onConnected()
+    expect(client.sent.at(-1)).toEqual({ t: 'sync', tabs: [{ tabId: 1, ...info() }] })
+  })
+
+  test('LER-07 bridge-reopen de uma aba manda reopen às outras abas da origem mesmo com claude.resolve desligado', async () => {
+    const { fromTab, tabSend } = setup({ profile: { claude: { highlight: true, resolve: false } } })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    await fromTab(2, { type: 'pxa:bridge-state', state: info() })
+    await fromTab(3, { type: 'pxa:bridge-state', state: info({ origin: 'http://outro:8080', url: 'http://outro:8080/' }) })
+    await fromTab(1, { type: 'pxa:bridge-reopen', id: 'a1' })
+    expect(tabSend).toHaveBeenCalledTimes(1)
+    expect(tabSend).toHaveBeenCalledWith(2, { type: 'pxa:bridge-req', op: 'reopen', args: { id: 'a1' } })
+  })
+
+  test('CONE-12 ping de aba chama wake e não reconecta em replaced; bridge-reconnect chama reconnect', async () => {
+    const { client, fromTab, fromPage, router } = setup({ status: { state: 'disconnected', reason: 'replaced' } })
+    await fromTab(1, { type: 'pxa:bridge-ping' })
+    expect(client.wake).toHaveBeenCalled()
+    expect(client.reconnect).not.toHaveBeenCalled()
+    await fromPage({ type: 'pxa:bridge-reconnect' })
+    expect(client.reconnect).toHaveBeenCalledTimes(1)
+    router.actionClicked()
+    expect(client.reconnect).toHaveBeenCalledTimes(2)
+  })
+
+  test('CONE-11 clique no ícone fora de replaced só acorda; mensagem de aba fora da ponte também acorda', () => {
+    const { client, router } = setup({ status: { state: 'disconnected', retryInMs: 8000, reason: 'server-gone' } })
+    router.actionClicked()
+    expect(client.reconnect).not.toHaveBeenCalled()
+    expect(client.wake).toHaveBeenCalledTimes(1)
+    expect(router.onMessage({ type: 'pxa:capture' }, { tab: { id: 1 } })).toBeUndefined()
+    expect(client.wake).toHaveBeenCalledTimes(2)
+  })
+
+  test('CONE-07 página de Configurações: status, pair, probe, disconnect e broadcast de mudança', async () => {
+    const { client, fromPage, broadcast } = setup({ status: { state: 'unpaired' } })
+    expect(await fromPage({ type: 'pxa:bridge-status' })).toEqual({ state: 'unpaired' })
+    expect(await fromPage({ type: 'pxa:bridge-pair', code: 'PXA-4F9K' })).toEqual({ ok: true })
+    expect(client.pair).toHaveBeenCalledWith('PXA-4F9K')
+    expect(await fromPage({ type: 'pxa:bridge-probe' })).toEqual({ ok: true, ms: 3 })
+    await fromPage({ type: 'pxa:bridge-disconnect' })
+    expect(client.disconnect).toHaveBeenCalledTimes(1)
+    client.setStatus({ state: 'connected' })
+    expect(broadcast).toHaveBeenCalledWith({ type: 'pxa:bridge-status-changed', status: { state: 'connected' } })
+    expect(fromPage({ type: 'pxa:toggle' })).toBeUndefined()
+  })
+})
