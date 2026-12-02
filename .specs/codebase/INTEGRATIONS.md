@@ -10,11 +10,12 @@
   - `storage.local` (permissão `storage`, Q-01): o Perfil, chave `pxa:profile` (`storage.local.onChanged` sincroniza abas e Configurações), e o token da Ponte, chave `pxa:bridge-token` (só o background lê). Anotações ficam no IndexedDB do site (PERS-01).
   - `WebSocket` no background para `ws://127.0.0.1:<porta>/pxa` (Ponte MCP). Sem host permission: o servidor é local e confere a `Origin` da extensão. No Firefox exige o CSP explícito `extension_pages: "script-src 'self'"` (o padrão MV3 traz `upgrade-insecure-requests` e troca `ws://` por `wss://`).
   - `options_ui` (`open_in_tab`): página de Configurações.
+  - `CSSStyleSheet` construída + `document.adoptedStyleSheets` (content script): a Prévia de CSS do Claude (Variantes). Sem permissão nova nem `scripting.insertCSS`; o CSP da página (`style-src`) não vale para essa folha no Chrome nem no Firefox/Zen (spike de 2026-12-02).
   - Web Audio (`AudioContext`, osciladores): sons 8-bit da Diversão, criados no primeiro som após gesto do dev; falha é silenciosa.
 - **Frameworks da página (leitura, não dependência):**
   - React: `__reactFiber$*`/`__reactInternalInstance$*`, com `_debugSource` só até o React 18 em dev.
   - Vue 3: `__vueParentComponent`, com `type.__file` em dev.
   - Vue 2: `__vue__`, com `$options.__file`.
 - **APIs da página envolvidas pelo probe (main world):** `console.error`, `fetch`, `XMLHttpRequest.prototype.open/send` e os eventos `error`/`unhandledrejection` de `window`. O wrapper sempre chama o que encontrou (Sentry, Datadog) e devolve o mesmo resultado.
-- **Claude Code:** consumidor do export (`feedback.md` + `shots/`) e, pela **Ponte MCP**, do Servidor PxA (`packages/pxa-mcp`, npm `pxa-mcp`, `claude mcp add pxa -- npx -y pxa-mcp`): ferramentas `pxa_pair`, `list_annotations`, `get_annotation`, `highlight`, `resolve_annotation`. Dependências do servidor: `@modelcontextprotocol/sdk`, `ws`, `zod`. Publicação no npm só na release, com confirmação do dev.
+- **Claude Code:** consumidor do export (`feedback.md` + `shots/`) e, pela **Ponte MCP**, do Servidor PxA (`packages/pxa-mcp`, npm `pxa-mcp`, `claude mcp add pxa -- npx -y pxa-mcp`): ferramentas `pxa_pair`, `list_annotations`, `get_annotation`, `highlight`, `preview_css`, `propose_variants`, `resolve_annotation`. Dependências do servidor: `@modelcontextprotocol/sdk`, `ws`, `zod`. Publicação no npm só na release, com confirmação do dev.
 - **Outro PxA:** consome o `pxa.json` do export pelo "Importar .zip" (esquema versionado, `schemaVersion: 1`).
