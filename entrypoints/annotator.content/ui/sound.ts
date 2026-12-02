@@ -14,6 +14,8 @@ export const SOUNDS = {
   blip: [N(988, 45), N(1319, 45)],
   fanfare: [N(523, 90), N(659, 90), N(784, 90), N(1047, 330, 'triangle')],
   jingle: [N(784, 80), N(988, 80), N(1175, 80), N(1568, 80), N(1175, 80), N(1568, 300, 'triangle')],
+  /** Quest complete: anotação virou Resolvida (RESO-02). */
+  quest: [N(659, 70), N(784, 70), N(988, 70), N(1319, 200, 'triangle')],
 } satisfies Record<string, Note[]>
 export type SoundName = keyof typeof SOUNDS
 

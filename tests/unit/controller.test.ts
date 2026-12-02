@@ -5,6 +5,8 @@ import { draft } from './fixtures/annotations'
 import { strToU8, zipSync } from 'fflate'
 import { buildManifest } from '@/lib/manifest'
 import type { PageError } from '@/lib/types'
+import type { PxaMessage } from '@/lib/messages'
+import { createProfileStorage } from '@/lib/profile-storage'
 
 let ui: UiHost
 const created: Array<ReturnType<typeof create>> = []
@@ -93,7 +95,7 @@ describe('controller', () => {
     click(document.getElementById('alvo')!)
     await typeNote('padding maior')
     await vi.waitFor(() => expect(c.state()).toBe('active'))
-    expect(capture).toHaveBeenCalledWith(document.getElementById('alvo'), 'padding maior')
+    expect(capture).toHaveBeenCalledWith(document.getElementById('alvo'), 'padding maior', { shot: true, css: true, errors: true, errorWindowMs: 60_000 })
     expect(c.store.list().map((a) => [a.number, a.note])).toEqual([[1, 'padding maior']])
   })
 
@@ -195,6 +197,36 @@ describe('controller', () => {
     await typeNote('com erro')
     await vi.waitFor(() => expect(c.store.list()).toHaveLength(1))
     expect(c.store.list()[0]!.errors).toEqual([err])
+  })
+
+  const withCapture = (capt: Partial<import('@/lib/profile').Profile['capture']>) => {
+    let stored: Record<string, unknown> = {}
+    const area = { get: async () => stored, set: async (i: Record<string, unknown>) => { stored = { ...stored, ...i } } }
+    return createProfileStorage(area).update((p) => ({ ...p, capture: { ...p.capture, ...capt } }))
+      .then(() => createProfileStorage(area))
+  }
+
+  test('CAPT-01 com CSS desligado sai sem CSS; com erros desligado o editor não mostra erros', async () => {
+    const errors = vi.fn(async () => [err])
+    const c = createController({ ui, capture, errors, profile: await withCapture({ css: false, errors: false, shot: false }) })
+    c.toggle()
+    await new Promise((r) => setTimeout(r, 10))
+    click(document.getElementById('alvo')!)
+    expect(errors).not.toHaveBeenCalled()
+    expect(ui.root.querySelector('.pxa-errors')).toBeNull()
+    await typeNote('sem extras')
+    await vi.waitFor(() => expect(c.store.list()).toHaveLength(1))
+    expect(c.store.list()[0]!).not.toHaveProperty('errors')
+    expect(capture).toHaveBeenCalledWith(expect.anything(), 'sem extras', { shot: false, css: false, errors: false, errorWindowMs: 60_000 })
+  })
+
+  test('CAPT-02 janela de erros de 5 min é usada no pedido ao probe', async () => {
+    const errors = vi.fn(async (_ms: number) => [err])
+    const c = createController({ ui, capture, errors, profile: await withCapture({ errorWindowMs: 300_000 }) })
+    c.toggle()
+    await new Promise((r) => setTimeout(r, 10))
+    click(document.getElementById('alvo')!)
+    expect(errors).toHaveBeenCalledWith(300_000)
   })
 
   test('ERRO-03/ERRO-06 sem erros (ou probe ausente) a anotação sai sem o campo errors', async () => {
@@ -307,6 +339,55 @@ describe('controller', () => {
     c.store.importAnnotations([{ ...draft({ selector: '#alvo', pathname: '/' }), id: 'y', number: 2, createdAt: '', updatedAt: '' }], 'https://a.com')
     expect(ui.root.querySelectorAll('.pxa-missing')).toHaveLength(1)
     expect(ui.root.querySelector('li[data-id="x"] .pxa-missing')).not.toBeNull()
+  })
+
+  test('LER-03/LER-04 ativar liga a aba na ponte (bridge-state); clique na página atualiza usedAt; desligar manda bridge-gone', async () => {
+    vi.useFakeTimers()
+    try {
+      const sent: PxaMessage[] = []
+      let t = 1000
+      const listen = vi.fn(() => () => {})
+      const c = createController({ ui, capture, bridge: { send: async (m) => void sent.push(m), listen, now: () => t } })
+      c.toggle()
+      expect(sent.map((m) => m.type)).toEqual(['pxa:bridge-state'])
+      expect(listen).toHaveBeenCalledTimes(1)
+      // O interceptor para o pointerdown na captura em window: o listener da ponte vem antes dele.
+      t = 7000
+      document.getElementById('alvo')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }))
+      vi.advanceTimersByTime(150)
+      const last = sent.at(-1) as Extract<PxaMessage, { type: 'pxa:bridge-state' }>
+      expect(last.state.usedAt).toBe(7000)
+      c.toggle()
+      expect(sent.at(-1)).toEqual({ type: 'pxa:bridge-gone' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('RESO-03 Reabrir no ⋮ reabre no store e avisa a ponte (bridge-reopen)', () => {
+    const sent: PxaMessage[] = []
+    const c = createController({ ui, capture, bridge: { send: async (m) => void sent.push(m), listen: () => () => {} } })
+    c.toggle()
+    const a = c.store.add(draft())
+    c.store.resolve(a.id, 'feito')
+    ui.root.querySelector<HTMLButtonElement>('button[aria-label="Ações da anotação 1"]')!.click()
+    Array.from(ui.root.querySelectorAll<HTMLButtonElement>('.pxa-menu .pxa-menu-item')).find((b) => b.textContent === 'Reabrir')!.click()
+    expect(c.store.get(a.id)!.resolution).toBeUndefined()
+    expect(sent).toContainEqual({ type: 'pxa:bridge-reopen', id: a.id })
+  })
+
+  test('CONF-01 item Configurações no menu de ações pede pxa:open-options', async () => {
+    const send = vi.spyOn(browser.runtime, 'sendMessage').mockRejectedValue(new Error('sem background'))
+    try {
+      const c = createController({ ui, capture, bridge: { send: async () => {}, listen: () => () => {} } })
+      c.toggle()
+      ui.root.querySelector<HTMLButtonElement>('header button[aria-label="Ações"]')!.click()
+      Array.from(ui.root.querySelectorAll<HTMLButtonElement>('.pxa-menu .pxa-menu-item')).find((b) => b.textContent === 'Configurações')!.click()
+      expect(send).toHaveBeenCalledWith({ type: 'pxa:open-options' })
+      await Promise.resolve() // a rejeição é engolida (sem unhandled rejection)
+    } finally {
+      send.mockRestore()
+    }
   })
 })
 

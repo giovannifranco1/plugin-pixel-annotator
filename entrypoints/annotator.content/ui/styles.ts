@@ -73,6 +73,8 @@ button:focus-visible, .pxa-item-main:focus-visible { outline: 2px dashed var(--p
 .pxa-item-meta { display: block; font-weight: 700; }
 .pxa-item-path { display: block; color: var(--pxa-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pxa-item-note { display: block; overflow-wrap: anywhere; }
+.pxa-item--resolved .pxa-item-note { text-decoration: line-through; color: var(--pxa-muted); }
+.pxa-item-resolution { display: block; margin-top: 2px; overflow-wrap: anywhere; }
 .pxa-item button.pxa-icon {
   display: grid; place-items: center; padding: 3px;
   background: transparent; border: 0; box-shadow: none;
@@ -254,4 +256,22 @@ svg[shape-rendering="crispEdges"] { display: block; image-rendering: pixelated; 
 .pxa-changelog ul { margin: 0; padding-left: 18px; }
 .pxa-changelog li { margin: 2px 0; line-height: 1.35; }
 .pxa-changelog code { padding: 0 2px; background: var(--pxa-hover); }
+
+/* Destaque da Ponte MCP (DEST): moldura pixel piscando + balão com a pergunta do Claude. */
+.pxa-ask-hl { position: relative; z-index: 5; }
+.pxa-ask-hl .pxa-box {
+  border: 3px solid var(--pxa-primary); box-shadow: 0 0 0 2px var(--pxa-ink), inset 0 0 0 2px var(--pxa-ink);
+  animation: pxa-blink 1s steps(1, end) infinite;
+}
+@keyframes pxa-blink { 50% { border-color: var(--pxa-accent); } }
+@media (prefers-reduced-motion: reduce) { .pxa-ask-hl .pxa-box { animation: none; } }
+.pxa-ask {
+  position: fixed; z-index: 5; pointer-events: auto; width: max-content; max-width: min(320px, calc(100vw - 16px));
+  display: grid; gap: 8px; padding: 0 0 8px;
+  background: var(--pxa-paper); border: 2px solid var(--pxa-ink); box-shadow: 4px 4px 0 var(--pxa-ink);
+}
+.pxa-ask-head { padding: 2px 8px; background: var(--pxa-head-bg); color: var(--pxa-head-fg); font-weight: 700; }
+.pxa-ask-msg { margin: 0; padding: 0 8px; max-height: 40vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.pxa-ask footer { display: flex; justify-content: flex-end; gap: 6px; padding: 0 8px; }
+.pxa-ask .pxa-primary { background: var(--pxa-primary); color: var(--pxa-on-accent); }
 `
