@@ -1,0 +1,232 @@
+import { readFileSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { fakeBrowser } from 'wxt/testing/fake-browser'
+import { createOptionsUi, PAIR_ERRORS } from '@/entrypoints/options/options-ui'
+import type { BridgeStatus, PxaMessage } from '@/lib/messages'
+import { defaultProfile, PROFILE_KEY, type Profile } from '@/lib/profile'
+import { createProfileStorage } from '@/lib/profile-storage'
+
+type Reply = (msg: PxaMessage) => unknown
+
+let root: HTMLElement
+let ui: ReturnType<typeof createOptionsUi> | undefined
+let broadcast: ((msg: PxaMessage) => void) | undefined
+
+beforeEach(() => {
+  fakeBrowser.reset()
+  document.documentElement.removeAttribute('style')
+  document.documentElement.removeAttribute('data-pxa-theme')
+  root = document.createElement('div')
+  document.body.replaceChildren(root)
+})
+
+afterEach(() => {
+  ui?.destroy()
+  ui = undefined
+  vi.useRealTimers()
+})
+
+/** Monta a página com o status e as respostas do background escolhidas pelo teste. */
+async function mount(status: BridgeStatus = { state: 'unpaired' }, reply: Reply = () => undefined) {
+  const send = vi.fn(async (msg: PxaMessage) => (msg.type === 'pxa:bridge-status' ? status : reply(msg)))
+  const storage = createProfileStorage(fakeBrowser.storage.local as never)
+  ui = createOptionsUi(root, {
+    send,
+    onBroadcast: (cb) => {
+      broadcast = cb
+      return () => (broadcast = undefined)
+    },
+    storage,
+  })
+  await ui.ready
+  return { send, storage }
+}
+
+const q = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T & HTMLElement>(sel)!
+/** Só o que está visível: o que a tela esconde (`hidden`) não conta. */
+const byText = (sel: string, text: string) =>
+  [...root.querySelectorAll<HTMLElement>(sel)].find((n) => n.textContent?.trim() === text && !n.closest('[hidden]'))!
+const statusText = () => q('[data-pxa-status]').textContent ?? ''
+const stored = async () => ((await fakeBrowser.storage.local.get(PROFILE_KEY))[PROFILE_KEY] ?? defaultProfile()) as Profile
+const flush = () => new Promise((r) => setTimeout(r, 0))
+const labeled = (text: string) => {
+  const label = [...root.querySelectorAll('label')].find((l) => l.textContent?.trim().startsWith(text))!
+  return (label.control ?? label.querySelector('input,select')) as HTMLInputElement & HTMLSelectElement
+}
+
+describe('options-ui', () => {
+  test('CONF-01 renderiza as cinco seções', async () => {
+    await mount()
+    const headings = [...root.querySelectorAll('section > h2')].map((h) => h.textContent)
+    expect(headings).toEqual(['Conexão MCP', 'Claude pode…', 'Sites liberados', 'Captura', 'Perfil'])
+    expect(root.textContent).not.toMatch(/settings/i)
+    expect(q('[data-pxa-status]').getAttribute('aria-live')).toBe('polite')
+    expect(statusText()).toContain('Não pareado')
+    expect(root.textContent).toContain('Peça ao Claude: “conecta no PxA”. Ele vai te mostrar um código.')
+    expect(labeled('Porta').value).toBe('7357')
+  })
+
+  test('CONE-04 colar código e Parear chama pxa:bridge-pair e mostra Conectado; CONE-06 erro mostra a mensagem', async () => {
+    let result: unknown = { ok: false, reason: 'expired' }
+    const { send } = await mount({ state: 'unpaired' }, (msg) => (msg.type === 'pxa:bridge-pair' ? result : undefined))
+    const code = labeled('Código')
+    code.value = 'pxa-ab12'
+    code.dispatchEvent(new Event('input'))
+    expect(code.value).toBe('PXA-AB12') // maiúsculas automáticas
+    byText('button', 'Parear').click()
+    await flush()
+    expect(send).toHaveBeenCalledWith({ type: 'pxa:bridge-pair', code: 'PXA-AB12' })
+    expect(root.textContent).toContain(PAIR_ERRORS.expired)
+    expect(PAIR_ERRORS.expired).toBe('Código expirado. Peça um novo ao Claude.')
+    expect(statusText()).toContain('Não pareado')
+
+    result = { ok: false, reason: 'no-server' }
+    byText('button', 'Parear').click()
+    await flush()
+    expect(root.textContent).toContain('Nenhum servidor PxA respondeu na porta 7357. O Claude Code está aberto com o pxa-mcp?')
+
+    result = { ok: true }
+    send.mockImplementation(async (msg: PxaMessage) => (msg.type === 'pxa:bridge-status' ? { state: 'connected' } : result))
+    byText('button', 'Parear').click()
+    await flush()
+    await flush()
+    expect(statusText()).toContain('Conectado')
+    expect(root.textContent).not.toContain('Nenhum servidor PxA respondeu')
+    expect(byText('button', 'Parear')).toBeUndefined()
+  })
+
+  test('CONE-06 status sem pareamento com hint novo-codigo avisa que o pareamento anterior não vale', async () => {
+    await mount({ state: 'unpaired', hint: 'novo-codigo' })
+    expect(root.textContent).toContain('O pareamento anterior não vale mais. Peça um código novo ao Claude.')
+  })
+
+  test('CONE-07 desconectado mostra a contagem até reconectar e acompanha o broadcast', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    await mount({ state: 'disconnected', retryInMs: 4000, reason: 'server-gone' })
+    expect(statusText()).toContain('Desconectado')
+    expect(statusText()).toContain('em 4s')
+    vi.advanceTimersByTime(1000)
+    expect(statusText()).toContain('em 3s')
+    broadcast!({ type: 'pxa:bridge-status-changed', status: { state: 'connecting' } })
+    expect(statusText()).toContain('Conectando')
+    broadcast!({ type: 'pxa:bridge-status-changed', status: { state: 'disconnected', reason: 'version' } })
+    expect(root.textContent).toContain('Atualize o pxa-mcp e a extensão para a mesma versão')
+  })
+
+  test('CONE-09 Testar mostra o tempo ou que não há servidor', async () => {
+    let probe: unknown = { ok: true, ms: 12 }
+    const { send } = await mount({ state: 'connected' }, (msg) => (msg.type === 'pxa:bridge-probe' ? probe : undefined))
+    byText('button', 'Testar').click()
+    await flush()
+    expect(send).toHaveBeenCalledWith({ type: 'pxa:bridge-probe' })
+    expect(root.textContent).toContain('Servidor respondeu em 12 ms')
+    probe = { ok: false }
+    byText('button', 'Testar').click()
+    await flush()
+    expect(root.textContent).toContain('Nenhum servidor PxA na porta 7357')
+  })
+
+  test('CONE-01 Porta grava no Perfil; porta fora da faixa é recusada', async () => {
+    await mount()
+    const port = labeled('Porta')
+    port.value = '80'
+    port.dispatchEvent(new Event('change'))
+    await flush()
+    expect(root.textContent).toContain('Use uma porta entre 1024 e 65535')
+    expect((await stored()).bridgePort).toBe(7357)
+    port.value = '8123'
+    port.dispatchEvent(new Event('change'))
+    await expect.poll(async () => (await stored()).bridgePort).toBe(8123)
+    expect(root.textContent).not.toContain('Use uma porta entre 1024 e 65535')
+  })
+
+  test('CONE-08 Desconectar chama pxa:bridge-disconnect', async () => {
+    const { send } = await mount({ state: 'connected' }, () => ({ ok: true }))
+    expect(statusText()).toContain('Conectado')
+    byText('button', 'Desconectar').click()
+    await flush()
+    expect(send).toHaveBeenCalledWith({ type: 'pxa:bridge-disconnect' })
+    broadcast!({ type: 'pxa:bridge-status-changed', status: { state: 'unpaired' } })
+    expect(statusText()).toContain('Não pareado')
+    expect(byText('button', 'Desconectar')).toBeUndefined() // só pareado
+  })
+
+  test('CONE-12 status substituída mostra Reconectar, que chama pxa:bridge-reconnect', async () => {
+    const { send } = await mount({ state: 'disconnected', reason: 'replaced' }, () => ({ ok: true }))
+    expect(statusText()).toContain('Substituída por outro navegador')
+    byText('button', 'Reconectar').click()
+    await flush()
+    expect(send).toHaveBeenCalledWith({ type: 'pxa:bridge-reconnect' })
+    broadcast!({ type: 'pxa:bridge-status-changed', status: { state: 'connected' } })
+    expect(byText('button', 'Reconectar')).toBeUndefined()
+  })
+
+  test('CONF-01 manifest tem options_ui com open_in_tab', () => {
+    const html = readFileSync('entrypoints/options/index.html', 'utf8')
+    expect(html).toContain('<meta name="manifest.open_in_tab" content="true" />')
+    expect(html).toContain('<title>Configurações do PxA</title>')
+    expect(readFileSync('scripts/check-manifest.mjs', 'utf8')).toContain('options_ui')
+  })
+
+  test('SITE-02 adicionar origem inválida mostra erro; válida entra normalizada; ✕ remove', async () => {
+    await mount()
+    const empty = () => byText('p', 'Todas as abas com o PxA ligado')
+    expect(empty()).toBeDefined()
+    const input = labeled('Origem')
+    input.value = 'localhost'
+    byText('button', 'Adicionar').click()
+    await flush()
+    expect(root.textContent).toContain('Use uma origem como http://localhost:3000')
+    expect((await stored()).sites).toEqual([])
+
+    input.value = 'http://localhost:3000/clientes?x=1'
+    byText('button', 'Adicionar').click()
+    await expect.poll(async () => (await stored()).sites).toEqual(['http://localhost:3000'])
+    await expect.poll(() => root.querySelectorAll('[data-pxa-sites] li').length).toBe(1)
+    expect(root.textContent).not.toContain('Use uma origem como')
+    expect(empty()).toBeUndefined()
+    expect(input.value).toBe('')
+
+    root.querySelector<HTMLButtonElement>('button[aria-label="Remover http://localhost:3000"]')!.click()
+    await expect.poll(async () => (await stored()).sites).toEqual([])
+    await expect.poll(() => empty()).toBeDefined()
+  })
+
+  test('CONF-02 mudar checkbox grava no Perfil', async () => {
+    await mount()
+    for (const text of ['Destacar elemento', 'Resolver anotações', 'Print', 'CSS', 'Erros do console']) expect(labeled(text).checked).toBe(true)
+    const toggle = (text: string) => {
+      const box = labeled(text)
+      box.checked = !box.checked
+      box.dispatchEvent(new Event('change'))
+    }
+    toggle('Destacar elemento')
+    await expect.poll(async () => (await stored()).claude).toEqual({ highlight: false, resolve: true })
+    toggle('Print')
+    toggle('Erros do console')
+    await expect.poll(async () => (await stored()).capture).toEqual({ shot: false, css: true, errors: false, errorWindowMs: 60_000 })
+    const win = labeled('Janela de erros')
+    expect([...win.options].map((o) => o.textContent)).toEqual(['30 s', '1 min', '5 min'])
+    win.value = '300000'
+    win.dispatchEvent(new Event('change'))
+    await expect.poll(async () => (await stored()).capture.errorWindowMs).toBe(300_000)
+    toggle('Som')
+    await expect.poll(async () => (await stored()).sound).toBe(true)
+  })
+
+  test('CONF-04 trocar tema aplica as variáveis na página', async () => {
+    await mount()
+    const html = document.documentElement
+    const theme = labeled('Tema')
+    expect([...theme.options].map((o) => o.textContent)).toEqual(['Padrão', 'Noite'])
+    theme.value = 'noite'
+    theme.dispatchEvent(new Event('change'))
+    await expect.poll(async () => (await stored()).theme).toBe('noite')
+    expect(html.style.getPropertyValue('--pxa-paper')).toBe('#1b1726')
+    expect(html.dataset.pxaTheme).toBe('noite')
+    // Outra aba (o Painel) troca o tema: a página acompanha.
+    await fakeBrowser.storage.local.set({ [PROFILE_KEY]: { ...(await stored()), theme: 'padrao' } })
+    await expect.poll(() => html.dataset.pxaTheme).toBe('padrao')
+    expect(theme.value).toBe('padrao')
+  })
+})
