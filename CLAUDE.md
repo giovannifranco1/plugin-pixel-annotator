@@ -6,7 +6,7 @@ Extensão Chrome + Firefox (WXT, Manifest V3, TypeScript) para anotar elementos 
 
 - Idioma: specs, docs e UI em PT-BR com acentuação; código em inglês.
 - Branching: gitflow clássico (git-flow-next).
-- Scopes de commit: `content`, `background`, `capture`, `export`, `ui`, `build`, `specs`.
+- Scopes de commit: `content`, `background`, `capture`, `export`, `ui`, `build`, `specs`, `mcp`.
 - Comandos (criados no scaffold): `npm run dev` (Chrome), `npm run dev:firefox`, `npm test`, `npm run test:e2e`.
 - Permissões mínimas: `activeTab` + `scripting`. Não adicionar host permissions amplas sem decisão registrada.
 - UI injetada sempre dentro de Shadow DOM, com elementos marcados `data-pxa-ignore`.

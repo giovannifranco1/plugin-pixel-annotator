@@ -45,6 +45,10 @@
 - 2026-11-16 — **Changelog (pedido do dev):** item "Changelog" no fim do menu de ações (o dev recusou "Novidades"; feature e branch também se chamam `changelog`), janela `.pxa-window` arrastável, conteúdo de um `CHANGELOG.md` manual em PT-BR embutido no build. Ponto de novidade no ⋮ após atualizar (dev escolheu); instalação nova não mostra o ponto (agente). O ponto é bolinha à esquerda em `--pxa-primary`, para não se confundir com o quadrado de ferramenta ligada.
 - 2026-11-16 — Changelog, /simplify: `ProfileStorage.update()` não grava quando a função devolve o mesmo objeto (evita `onChanged` em todas as abas a cada abertura); Detector e Changelog compartilham `.pxa-window`. **Adiado:** generalizar `MenuTool` para itens de ação com "atenção" (tiraria `onChangelog`/`setNews` do Painel) e extrair um `createWindow()` comum às janelas.
 
+- 2026-12-02 — **Ponte MCP (M2), direção com o dev, ainda sem spec:** o dev curtiu muito o Claude agindo na página (`highlight`, `preview_css`, `ghost_overlay`, `annotate`) e pediu **variantes de 1 a 4** por anotação (o Claude propõe N opções, o dev alterna ao vivo e escolhe) e uma **tela de Settings** para ajustar isso e conectar no MCP. Proposta do agente, a confirmar no grill: WebSocket em localhost + token de pareamento, modelo push, Settings na página de opções ampliando o Perfil. Detalhes no ROADMAP (M2).
+
+- 2026-12-02 — **Ponte MCP, 1ª fatia (decisões do grill, detalhes em `.specs/features/2026-12-02-ponte-mcp/context.md`):** duas fatias (agora: servidor + pareamento + Configurações + ler/resolver + Destaque; depois: `preview_css` com variantes + `ghost_overlay`). Pacote npm `pxa-mcp`, publicado só na release com confirmação do dev. Código de pareamento mostrado pelo Claude (`pxa_pair`). Uma sessão do Claude Code e um navegador conectado por vez. Só Abas ligadas, servidor só em memória. Resolver risca a anotação (com som) e o dev pode Reabrir. Destaque com Sim/Não e 2 min. Tela chamada **Configurações**, nunca "Settings". Chrome mínimo 116. Porta 7357. Sem permissão nova (o WebSocket para `127.0.0.1` não precisa de host permission).
+
 ## Blockers
 
 (nenhum)
@@ -72,10 +76,16 @@
 - 2026-11-14 — **Vite responde 200 para caminho inexistente** (fallback de SPA), inclusive para `.json` e `.js` com `Accept: */*`. Para simular 404 de API no E2E, mandar `Accept: application/json`.
 - 2026-11-14 — **Ponto flutuante na elipse do Desenho:** `sin(π/2)` amostrado dava 39,999… e a elipse não encostava na borda. Correção: passos múltiplos de 4 e arredondamento das amostras.
 
+- 2026-12-02 — **Firefox MV3 troca `ws://` por `wss://`.** Sintoma (spike): a Ponte não conectava no Zen. Causa raiz: o CSP padrão do MV3 no Firefox traz `upgrade-insecure-requests`. Correção: `content_security_policy.extension_pages: "script-src 'self'"` explícito no `wxt.config.ts`. Prevenção: CONCERNS + teste do manifest.
+- 2026-12-02 — **Event page do Firefox dorme mesmo com WebSocket aberto** (~30s no spike). Correção: cada aba ligada manda `runtime.sendMessage` a cada 20s; sem aba ligada a conexão cai e volta na próxima ação. No Chrome ≥ 116 o tráfego do WebSocket basta.
+- 2026-12-02 — **Um token só quebrava o CONE-12.** Achado no fechamento (T18): parear o segundo navegador invalidava o primeiro. Correção: `token.json` guarda uma lista por `Origin` (até 5). Prevenção: requisito com "mais de um X" ganha teste com dois X desde a primeira task.
+- 2026-12-02 — **Subagente pulou o RED do TDD (T3).** Os testes estavam certos (mutação no store e no manifest os derrubou), mas a prova só veio depois. Prevenção: pedir no brief a saída do teste falhando antes do código.
+- 2026-12-02 — **`String(err)` vira `"Error: x"`.** O cliente da Ponte mandava o código de erro com o prefixo e o servidor não reconhecia. Achado no /simplify. Regra: `err instanceof Error ? err.message : String(err)`.
+
 ## Ideias adiadas
 
-- Ponte MCP com Claude Code (M2)
-- Persistência por origem (M2)
+- Ponte MCP com Claude Code (M2): direção registrada em 2026-12-02 (ver ROADMAP). Ideias da conversa que não entram no 1º corte: botão "mandar pro Claude agora", prioridade/tipo na nota com `next_quest()`, gravação de fluxo, áudio na nota, `locate_source`, anotação → commit, regressão pelas resolvidas, anotação → teste E2E, `audit_tokens`, `to_issue` (ClickUp/GitHub), sessão compartilhada, relatório da sprint, `tour`
+- ~~Persistência por origem (M2)~~ feita em 2026-11-14 (PERS-01)
 - Pet do console, raio-X responsivo, marcar como resolvida
 - Raio-X: comparar com tokens do design system (Figma/`tailwind.config`), contraste/WCAG, helper único de clipboard (`copyText`) junto do `exporter.ts`
 - Detector: detectar "não herdou a fonte" pelo DOM (família do controle ≠ do pai) em vez da lista de famílias padrão; `computedStyleMap()` só para valores suspeitos (mais rápido, mas muda contagens); fatias da varredura por tempo (`IdleDeadline`); separar agrupamento e escala para alternar a escala sem refazer o relatório; peso de fonte de volta se fizer falta

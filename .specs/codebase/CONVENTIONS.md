@@ -12,7 +12,7 @@
 - Cores da UI só por `var(--pxa-*)` em `ui/styles.ts`; valor novo de cor vira variável em `THEME_VARS` com valor em todos os temas (o teste de contraste cobre texto/fundo). Exceção: marcadores (cor da categoria). Ícones pixel: `K` (contorno) é `currentColor` e segue o texto do botão; as demais letras da paleta são cores fixas.
 - **Release:** toda versão nova do `package.json` ganha entrada no `CHANGELOG.md` (`## X.Y.Z — AAAA-MM-DD` + itens `- `, PT-BR, escrita para quem usa). O teste NOVI-16 falha sem ela.
 - Janelas arrastáveis usam a classe `pxa-window` (moldura e cabeçalho-alça em `ui/styles.ts`) + `makeDraggable`.
-- Commits: Conventional Commits. Scopes: `content`, `background`, `capture`, `export`, `ui`, `build`, `specs`.
+- Commits: Conventional Commits. Scopes: `content`, `background`, `capture`, `export`, `ui`, `build`, `specs`, `mcp` (Servidor PxA).
 
 ## Glossário
 
@@ -42,3 +42,11 @@
 | Sessão importada | Anotações carregadas de um `.zip` de outro PxA; guardam `#n de origem` |
 | Manifesto do export | `pxa.json`: dados das Anotações legíveis por máquina, com `schemaVersion` |
 | Registro de erros | Erros de console e falhas de rede capturados pelo probe desde a ativação (até 50, ×N) |
+| Ponte | Ligação entre a extensão e o Claude Code: Servidor PxA (MCP local) + WebSocket com o background (M2) |
+| Servidor PxA | Processo Node que o Claude Code sobe (stdio) com as ferramentas MCP do PxA; abre o WebSocket em `127.0.0.1`; uma sessão do Claude por vez |
+| Pareamento | Troca única Código de pareamento → token, salvo na extensão e no servidor |
+| Aba ligada | Aba com o PxA ativado pelo ícone e origem liberada; a única visível ao Claude |
+| Sites liberados | Origens que o Claude pode alcançar; lista vazia = todas as Abas ligadas |
+| Configurações | Tela de ajustes (página da extensão): Conexão MCP, Claude pode…, Sites liberados, Captura, Perfil. Na UI nunca "Settings" |
+| Resolvida | Anotação marcada pelo Claude como resolvida, com resumo; riscada no Painel; o dev pode Reabrir |
+| Destaque | Moldura pixel piscando + balão que o Claude põe num elemento; o dev responde "É esse" / "Não é" |
