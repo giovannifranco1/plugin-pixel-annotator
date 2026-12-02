@@ -19,7 +19,8 @@ export const CLOSE_DENIED = 4003
 
 /**
  * Anotação sem Blobs (o print só viaja no `get`) e sem as Rodadas: o servidor não as lê; o `get` as
- * leva no markdown montado na aba (HIST-05). `variantCount` vai (list_annotations, QTDE-03).
+ * leva no markdown montado na aba (HIST-05). `variantCount` vai com a quantidade efetiva
+ * (campo legado ?? Variantes padrão do Perfil, VARV-01) para o list_annotations (QTDE-03).
  */
 export type BridgeAnnotation = Omit<Annotation, 'shot' | 'drawing' | 'variantRounds'> & { hasShot: boolean; hasDrawing: boolean }
 
@@ -56,7 +57,12 @@ export type Send = { t: 'send'; origin: string; ids: string[] }
 export const MAX_SEND_IDS = 100
 
 // Pedido/resposta correlacionados por `id`
-export type ReqOp = 'get' | 'highlight' | 'resolve' | 'reopen' | 'preview' | 'variants'
+export type ReqOp = 'get' | 'highlight' | 'resolve' | 'reopen' | 'preview' | 'variants' | 'status'
+
+/** Estado informado pelo Claude em `set_status` (SCAN-04): `args` do `status` = `{ id, state, message? }`. */
+export const CLAUDE_STATES = ['aguardando', 'parado', 'trabalhando'] as const
+export type ClaudeState = (typeof CLAUDE_STATES)[number]
+export const isClaudeState = (v: unknown): v is ClaudeState => (CLAUDE_STATES as readonly unknown[]).includes(v)
 export type Req = { t: 'req'; id: string; op: ReqOp; tabId: number; args: unknown }
 export type Res = { t: 'res'; id: string; ok: true; data: unknown } | { t: 'res'; id: string; ok: false; error: string }
 

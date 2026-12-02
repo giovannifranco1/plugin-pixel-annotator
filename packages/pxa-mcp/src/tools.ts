@@ -5,6 +5,8 @@ import {
   HIGHLIGHT_TIMEOUT_MS,
   NOT_FOUND_ELEMENT,
   VARIANTS_TIMEOUT_MS,
+  CLAUDE_STATES,
+  type ClaudeState,
   type HighlightAnswer,
   type PreviewAnswer,
   type VariantsAnswer,
@@ -13,6 +15,7 @@ import { checkPreviewCss, CSS_MAX_BYTES, LABEL_MAX, MESSAGE_MAX, WHY_MAX, type C
 import { plural, variantLetter } from '../../../lib/format'
 import { MAX_VARIANTS, type Variant } from '../../../lib/types'
 import { DISCONNECTED, type Bridge } from './bridge'
+import { STATUS_RULE } from './channel'
 import type { Pairing } from './pairing'
 import { statusOf, type AnnotationStatus, type Registry, type RegistryItem } from './registry'
 
@@ -25,10 +28,11 @@ export interface ToolDeps {
   port: number
 }
 
-type Op = 'get' | 'highlight' | 'resolve' | 'preview' | 'variants'
+type Op = 'get' | 'highlight' | 'resolve' | 'preview' | 'variants' | 'status'
 
 const GET_TIMEOUT_MS = 30_000
-const RESOLVE_TIMEOUT_MS = 15_000
+/** Pedidos que a aba responde na hora (`resolve`, `status`). */
+const QUICK_TIMEOUT_MS = 15_000
 /** Wait of the Variant picker plus slack for the answer to cross the bridge. */
 const VARIANTS_REQUEST_MS = VARIANTS_TIMEOUT_MS + 10_000
 const NOTE_MAX = 80
@@ -68,6 +72,12 @@ const CSS_REFUSAL_TEXT: Record<CssRefusal, string> = {
   url: 'usa url() que não é data: (o PxA não carrega recursos de fora; use data: ou tire a imagem)',
   size: `passa de ${CSS_MAX_BYTES / 1024} KB`,
   pxa: 'cita a UI do PxA (pxa-root ou data-pxa…), o que poderia escondê-la',
+}
+
+const STATUS_TEXT: Record<ClaudeState, (n: number) => string> = {
+  aguardando: (n) => `Anotação #${n}: o PxA mostra "Claude perguntou: …" no elemento e no Painel. Espere a resposta do dev.`,
+  parado: (n) => `Anotação #${n}: estado apagado no PxA (o scanner saiu).`,
+  trabalhando: (n) => `Anotação #${n}: o PxA mostra "Claude trabalhando…" no elemento e no Painel.`,
 }
 
 /** SEGC-01 refusal text, shared by the server's own guard and the tab's `bad-css:<reason>`. */
@@ -377,7 +387,7 @@ export function createToolHandlers({ bridge, registry, pairing, port }: ToolDeps
       const tabs = registry.tabsOf(item.origin)
       const results = await Promise.allSettled(
         tabs.map((tabId) =>
-          bridge.request<'resolved' | 'updated'>('resolve', tabId, { id: args.id, summary: args.summary }, RESOLVE_TIMEOUT_MS),
+          bridge.request<'resolved' | 'updated'>('resolve', tabId, { id: args.id, summary: args.summary }, QUICK_TIMEOUT_MS),
         ),
       )
       const applied = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
@@ -392,6 +402,21 @@ export function createToolHandlers({ bridge, registry, pairing, port }: ToolDeps
           : `Anotação #${n} já estava Resolvida: resumo atualizado (${applied.length} de ${plural(tabs.length, 'aba', 'abas')}).`,
       )
     },
+
+    async set_status(args: { id: string; state: ClaudeState; message?: string; origin?: string }): Promise<ToolResult> {
+      const pre = precheck()
+      if (pre) return pre
+      const item = findItem(args.id, args.origin)
+      if (isResult(item)) return item
+      const message = args.state === 'aguardando' ? args.message?.trim() : undefined
+      const req = { id: args.id, state: args.state, ...(message ? { message } : {}) }
+      try {
+        await bridge.request('status', item.tabId, req, QUICK_TIMEOUT_MS)
+        return ok(STATUS_TEXT[args.state](item.annotation.number))
+      } catch (e) {
+        return fail(errorText(e, 'status'))
+      }
+    },
   }
 }
 
@@ -402,7 +427,7 @@ const originArg = z
   .optional()
   .describe('Origem da página (ex.: http://localhost:3000). Necessária quando o mesmo id existe em mais de uma origem.')
 
-/** Registers the seven PxA tools on an McpServer. */
+/** Registers the eight PxA tools on an McpServer. */
 export function registerTools(server: McpServer, deps: ToolDeps): ToolHandlers {
   const h = createToolHandlers(deps)
 
@@ -440,7 +465,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): ToolHandlers {
       title: 'Ler anotação',
       description:
         'Devolve o contexto completo de uma anotação (o mesmo do feedback.md: nota, seletor, CSS, HTML, erros, ' +
-        'viewport, componente) e o print como imagem. Use antes de mexer no código de uma anotação.',
+        'viewport, componente) e o print como imagem. Use antes de mexer no código de uma anotação. Ler liga o ' +
+        `scanner "Claude trabalhando…" no elemento. ${STATUS_RULE}`,
       inputSchema: {
         id: z.string().min(1).describe('id da anotação (de list_annotations).'),
         origin: originArg,
@@ -535,6 +561,29 @@ export function registerTools(server: McpServer, deps: ToolDeps): ToolHandlers {
       },
     },
     (args) => h.resolve_annotation(args),
+  )
+
+  server.registerTool(
+    'set_status',
+    {
+      title: 'Informar estado',
+      description:
+        'Informa ao PxA o que você está fazendo numa anotação, para o dev ver no elemento e no Painel: ' +
+        '"aguardando" troca o scanner pelo selo "Claude perguntou: <message>" (passe a pergunta que fez ao dev; ' +
+        'sem message vira "Claude aguardando você"); "parado" apaga o estado; "trabalhando" liga o scanner de novo ' +
+        `(ao retomar). ${STATUS_RULE} A mensagem é texto puro.`,
+      inputSchema: {
+        id: z.string().min(1).describe('id da anotação (de list_annotations).'),
+        state: z.enum(CLAUDE_STATES).describe('aguardando | parado | trabalhando.'),
+        message: z
+          .string()
+          .max(MESSAGE_MAX)
+          .optional()
+          .describe('Com "aguardando": a pergunta que você fez ao dev no terminal (texto puro, curta).'),
+        origin: originArg,
+      },
+    },
+    (args) => h.set_status(args),
   )
 
   return h

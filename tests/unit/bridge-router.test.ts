@@ -131,6 +131,19 @@ describe('bridge-router', () => {
     expect(await blocked.router.onRequest(req({ op: 'preview', args: {} }))).toEqual({ t: 'res', id: 'r1', ok: false, error: 'site-blocked' })
   })
 
+  test('SCAN-04 status vai para a aba mesmo com todas as ações "Claude pode…" desligadas; site fora da lista é site-blocked', async () => {
+    const off = { highlight: false, resolve: false, preview: false }
+    const { fromTab, router, tabSend } = setup({ profile: { claude: { ...defaultProfile().claude, ...off } }, reply: () => ({ ok: true, data: 'ok' }) })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    const args = { id: 'a1', state: 'aguardando', message: 'Qual cor?' }
+    expect(await router.onRequest(req({ op: 'status', args }))).toEqual({ t: 'res', id: 'r1', ok: true, data: 'ok' })
+    expect(tabSend).toHaveBeenCalledWith(1, { type: 'pxa:bridge-req', op: 'status', args })
+    const blocked = setup({ profile: { sites: ['http://outro:8080'] } })
+    await blocked.fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(await blocked.router.onRequest(req({ op: 'status', args }))).toEqual({ t: 'res', id: 'r1', ok: false, error: 'site-blocked' })
+    expect(blocked.tabSend).not.toHaveBeenCalled()
+  })
+
   test('CONF-03 com as ações ligadas o pedido vai para a aba e a resposta volta com o id', async () => {
     const { fromTab, router, tabSend } = setup({
       reply: (_tabId, msg) => (msg.type === 'pxa:bridge-req' && msg.op === 'resolve' ? { ok: false, error: 'not-found' } : { ok: true, data: 'md' }),

@@ -8,7 +8,8 @@ import {
   type BridgeAnnotation,
   type TabState,
 } from '../../../lib/bridge-protocol'
-import { CSS_MAX_BYTES } from '../../../lib/css-guard'
+import { CSS_MAX_BYTES, MESSAGE_MAX } from '../../../lib/css-guard'
+import { CHANNEL_INSTRUCTIONS } from '../../../packages/pxa-mcp/src/channel'
 import type { BridgeStatus } from '../../../packages/pxa-mcp/src/bridge'
 import { createRegistry } from '../../../packages/pxa-mcp/src/registry'
 import { createToolHandlers, registerTools, type ToolDeps, type ToolResult } from '../../../packages/pxa-mcp/src/tools'
@@ -599,6 +600,67 @@ describe('tools', () => {
     // Motivo desconhecido não quebra: cai no texto genérico com o código.
     error = 'bad-css:novo'
     expect(text(await preview())).toContain('bad-css:novo')
+  })
+
+  it('SCAN-04 set_status manda o estado à aba da anotação e responde em PT-BR', async () => {
+    const { tools, registry, request } = setup({ request: async () => 'ok' })
+    registry.setTab(tab(1, A, 100, [ann('a1', 3)]))
+    registry.setTab(tab(2, A, 500, [ann('a1', 3)]))
+
+    const waiting = await tools.set_status({ id: 'a1', state: 'aguardando', message: 'Qual cor você quer?' })
+    expect(waiting.isError).toBeFalsy()
+    expect(request).toHaveBeenLastCalledWith('status', 2, { id: 'a1', state: 'aguardando', message: 'Qual cor você quer?' }, expect.any(Number))
+    expect(text(waiting)).toContain('#3')
+    expect(text(waiting)).toContain('Claude perguntou')
+
+    const stopped = await tools.set_status({ id: 'a1', state: 'parado', message: 'ignorada' })
+    expect(request).toHaveBeenLastCalledWith('status', 2, { id: 'a1', state: 'parado' }, expect.any(Number))
+    expect(text(stopped)).toMatch(/apagad/)
+
+    const working = await tools.set_status({ id: 'a1', state: 'trabalhando' })
+    expect(request).toHaveBeenLastCalledWith('status', 2, { id: 'a1', state: 'trabalhando' }, expect.any(Number))
+    expect(text(working)).toContain('Claude trabalhando…')
+
+    await tools.set_status({ id: 'a1', state: 'aguardando', message: '   ' }) // vazia = sem mensagem
+    expect(request).toHaveBeenLastCalledWith('status', 2, { id: 'a1', state: 'aguardando' }, expect.any(Number))
+  })
+
+  it('SCAN-04 set_status: id desconhecido, sem conexão e erros da aba (site não liberado, not-found)', async () => {
+    let error = 'site-blocked'
+    const { tools, registry, request } = setup({ request: async () => { throw new Error(error) } })
+    const missing = await tools.set_status({ id: 'nope', state: 'parado' })
+    expect(missing.isError).toBe(true)
+    expect(text(missing)).toContain('list_annotations')
+    expect(request).not.toHaveBeenCalled()
+
+    registry.setTab(tab(1, A, 1, [ann('a1', 3)]))
+    const blocked = await tools.set_status({ id: 'a1', state: 'parado' })
+    expect(blocked.isError).toBe(true)
+    expect(text(blocked)).toContain('site não liberado')
+    error = 'not-found'
+    expect(text(await tools.set_status({ id: 'a1', state: 'parado' }))).toMatch(/não encontrada na aba/)
+
+    const offline = setup({ connected: false })
+    expect(text(await offline.tools.set_status({ id: 'a1', state: 'parado' }))).toContain('pxa_pair')
+  })
+
+  it('SCAN-04 schema de set_status: estados fechados e mensagem até MESSAGE_MAX', () => {
+    const schema = z.object(registered().schemas.set_status!)
+    expect(schema.safeParse({ id: 'a1', state: 'aguardando', message: 'x'.repeat(MESSAGE_MAX) }).success).toBe(true)
+    expect(schema.safeParse({ id: 'a1', state: 'aguardando', message: 'x'.repeat(MESSAGE_MAX + 1) }).success).toBe(false)
+    expect(schema.safeParse({ id: 'a1', state: 'pensando' }).success).toBe(false)
+    expect(schema.safeParse({ id: 'a1', state: 'parado', origin: A }).success).toBe(true)
+  })
+
+  it('SCAN-05 instruções do servidor e descrições de get_annotation/set_status mandam informar o estado ao terminar a vez', () => {
+    const { descriptions } = registered()
+    for (const t of [CHANNEL_INSTRUCTIONS, descriptions.get_annotation!, descriptions.set_status!]) {
+      expect(t).toContain('set_status')
+      expect(t).toContain('aguardando')
+      expect(t).toContain('parado')
+    }
+    expect(CHANNEL_INSTRUCTIONS).toMatch(/pergunta/)
+    expect(descriptions.set_status).toMatch(/pergunta/)
   })
 
   it('CONE-10 preview_css e propose_variants sem extensão conectada', async () => {
