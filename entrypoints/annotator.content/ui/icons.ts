@@ -123,6 +123,22 @@ export const MENU = [
 
 export const CATEGORY_PIXEL_ICON: Record<ScreenCategory, readonly string[]> = { mobile: PHONE, tablet: TABLET, desktop: MONITOR }
 
+// Check verde da anotação Resolvida (RESO-02), no lugar do emoji ✅.
+export const RESOLVED_CHECK = [
+  '............',
+  '............',
+  '.........MM.',
+  '........MMM.',
+  '.......MMM..',
+  '.MM...MMM...',
+  '.MMM.MMM....',
+  '..MMMMM.....',
+  '...MMM......',
+  '....M.......',
+  '............',
+  '............',
+]
+
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
 /** SVG nítido (crispEdges) da grade em 1× (1 pixel da arte = 1px), juntando pixels vizinhos da mesma cor. */

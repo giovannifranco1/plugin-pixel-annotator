@@ -1,6 +1,6 @@
 import type { UiHost } from './host'
 import { el } from './dom'
-import { CATEGORY_PIXEL_ICON, CHEVRON_DOWN, CHEVRON_UP, circleCheck, MENU, pixelIcon } from './icons'
+import { CATEGORY_PIXEL_ICON, CHEVRON_DOWN, CHEVRON_UP, circleCheck, MENU, pixelIcon, RESOLVED_CHECK } from './icons'
 import type { AnnotationStore } from '@/lib/store'
 import { hostOf, plural } from '@/lib/format'
 import { locate } from '@/lib/resolve'
@@ -245,7 +245,9 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       el('span', { className: 'pxa-item-path', textContent: a.path }),
       el('span', { className: 'pxa-item-note', textContent: note }),
       // RESO-02: resumo do Claude como texto (nunca HTML).
-      ...(a.resolution ? [el('span', { className: 'pxa-item-resolution', textContent: `✅ ${a.resolution.summary}` })] : []),
+      ...(a.resolution
+        ? [el('span', { className: 'pxa-item-resolution' }, pixelIcon(RESOLVED_CHECK), el('span', { textContent: a.resolution.summary }))]
+        : []),
       ...thumb(a),
     )
     // Editar, Desenhar e Excluir num ⋮ por anotação (pedido do dev: ícones soltos poluíam a linha).

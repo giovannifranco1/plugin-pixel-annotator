@@ -79,11 +79,11 @@ function errorLines(a: Annotation): string[] {
 }
 
 
-/** Linha "✅ Resolvida" (RESO-04); `blank` acrescenta a linha em branco que separa do próximo bloco. */
+/** Linha "Resolvida" (RESO-04); `blank` acrescenta a linha em branco que separa do próximo bloco. */
 function resolvedLine(a: Annotation, blank = false): string[] {
   if (!a.resolution) return []
   const day = a.resolution.at.slice(0, 10)
-  return [`**✅ Resolvida** (${day}): ${a.resolution.summary}`, ...(blank ? [''] : [])]
+  return [`**Resolvida** (${day}): ${a.resolution.summary}`, ...(blank ? [''] : [])]
 }
 
 /** Bloco de uma anotação no feedback.md; também é o texto do `get_annotation` (LER-02). */

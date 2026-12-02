@@ -30,12 +30,12 @@ describe('markdown', () => {
     expect(md).toContain('---\n\n## #1 ')
   })
 
-  test('RESO-04 feedback.md mostra ✅ Resolvida com o resumo', () => {
+  test('RESO-04 feedback.md mostra Resolvida com o resumo, sem emoji', () => {
     const resolved = { ...TWO[0]!, resolution: { summary: 'padding corrigido', at: '2026-12-02T10:00:00.000Z' } }
     const md = renderMarkdown([resolved, TWO[1]!], meta)
-    expect(md).toMatch(/## #1 .*\n\n\*\*✅ Resolvida\*\* \(2026-12-02\): padding corrigido\n/)
+    expect(md).toMatch(/## #1 .*\n\n\*\*Resolvida\*\* \(2026-12-02\): padding corrigido\n/)
     expect(md.match(/Resolvida/g)).toHaveLength(1)
-    expect(renderCompactMarkdown([resolved], meta)).toContain('**✅ Resolvida** (2026-12-02): padding corrigido')
+    expect(renderCompactMarkdown([resolved], meta)).toContain('**Resolvida** (2026-12-02): padding corrigido')
     expect(renderCompactMarkdown([TWO[1]!], meta)).not.toContain('Resolvida')
   })
 

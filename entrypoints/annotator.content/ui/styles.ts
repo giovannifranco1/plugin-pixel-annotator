@@ -74,7 +74,8 @@ button:focus-visible, .pxa-item-main:focus-visible { outline: 2px dashed var(--p
 .pxa-item-path { display: block; color: var(--pxa-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pxa-item-note { display: block; overflow-wrap: anywhere; }
 .pxa-item--resolved .pxa-item-note { text-decoration: line-through; color: var(--pxa-muted); }
-.pxa-item-resolution { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.pxa-item-resolution { display: flex; gap: 4px; align-items: flex-start; margin-top: 2px; overflow-wrap: anywhere; }
+.pxa-item-resolution > svg { flex: none; margin-top: 1px; }
 .pxa-item button.pxa-icon {
   display: grid; place-items: center; padding: 3px;
   background: transparent; border: 0; box-shadow: none;

@@ -134,7 +134,7 @@ export function parseMessage(raw: string): BridgeMessage | null // JSON inválid
 **Steps**:
 - [ ] `lib/types.ts`: `resolution?: { summary: string; at: string }` em `Annotation`.
 - [ ] `lib/store.ts`: `resolve(id: string, summary: string, at = new Date().toISOString()): 'resolved' | 'updated' | 'missing'` (já Resolvida → atualiza resumo e devolve `'updated'`, RESO-06); `reopen(id): boolean` (remove `resolution`). Ambos notificam assinantes como as outras mudanças.
-- [ ] `lib/markdown.ts`: no bloco da anotação, logo após o título, a linha `**✅ Resolvida** (AAAA-MM-DD): <resumo>` quando houver `resolution`; também no `renderCompactMarkdown`.
+- [ ] `lib/markdown.ts`: no bloco da anotação, logo após o título, a linha `**Resolvida** (AAAA-MM-DD): <resumo>` quando houver `resolution`; também no `renderCompactMarkdown`.
 - [ ] `lib/manifest.ts`: `resolution` entra no `buildManifest` quando existir; `parseManifest` aceita `resolution` opcional (objeto com `summary` string e `at` string; inválido → descarta só o campo). `SCHEMA_VERSION` continua `1`.
 - [ ] Persistência: confirmar no teste que `resolution` sobrevive a salvar e carregar (PERS-01).
 
@@ -142,7 +142,7 @@ export function parseMessage(raw: string): BridgeMessage | null // JSON inválid
 - `RESO-01 resolve marca a anotação com resumo e data e notifica`
 - `RESO-06 resolve de novo só troca o resumo e devolve 'updated'`
 - `RESO-03 reopen remove a resolução`
-- `RESO-04 feedback.md mostra ✅ Resolvida com o resumo`
+- `RESO-04 feedback.md mostra Resolvida com o resumo, sem emoji`
 - `RESO-04 pxa.json leva resolution e um pxa.json sem resolution continua válido; schemaVersion 1`
 - `RESO-05 resolution sobrevive à persistência`
 
@@ -479,7 +479,7 @@ Ajustar o tipo `BridgeStatus` para incluir `hint?` em `unpaired` e `reason: 'ver
 **Refs**: RESO-02, RESO-03, RESO-06, CONF-01
 
 **Steps**:
-- [ ] Panel: item com `resolution` ganha classe `pxa-item--resolved` (nota com `text-decoration: line-through`, cor `--pxa-muted`) e uma linha "✅ <resumo>" (texto). ⋮ do item: "Reabrir" antes de Excluir, só em Resolvida → `store.reopen`.
+- [ ] Panel: item com `resolution` ganha classe `pxa-item--resolved` (nota com `text-decoration: line-through`, cor `--pxa-muted`) e uma linha com check pixel verde (`RESOLVED_CHECK`) + "<resumo>" (texto; o emoji ✅ foi trocado a pedido do dev). ⋮ do item: "Reabrir" antes de Excluir, só em Resolvida → `store.reopen`.
 - [ ] Menu de ações: "Configurações" depois de Changelog.
 - [ ] Markers: `pxa-marker--resolved` com `opacity: 0.45`.
 - [ ] Sound: `SOUNDS.quest` (4 notas ascendentes curtas, mesmo `VOLUME`). Fun: assina o store; transição aberta → Resolvida (não carga inicial, não atualização de resumo) toca `quest` se `profile.sound` e o mascote faz `festa`.

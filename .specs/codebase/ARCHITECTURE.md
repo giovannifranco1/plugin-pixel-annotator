@@ -31,6 +31,6 @@ Fluxo: ícone → background checa/injeta → annotator ativa overlay e painel �
 - **Annotator:** `bridge-link.ts` manda o estado da aba (debounce 150ms, sem Blobs: `toBridgeAnnotation`), responde `get`/`highlight`/`resolve`/`reopen` e pinga o background a cada 20s (mantém acordada a event page do Firefox). O Destaque é `ui/ask-highlight.ts` (moldura + balão Sim/Não, 2 min).
 - **Servidor:** `pairing.ts` (código `PXA-XXXX`, token de 256 bits por Origin, até 5 navegadores, `~/.config/pxa/token.json` 0600), `registry.ts` (estado em memória por aba; a cópia da aba usada por último vence), `bridge.ts` (WebSocket, um navegador conectado por vez) e `tools.ts` (5 ferramentas).
 - **Configurações** (`entrypoints/options/`, `options_ui` com `open_in_tab`): Conexão MCP, Claude pode…, Sites liberados, Captura e Perfil. O controller lê a Captura do Perfil (print, CSS, erros e janela de erros).
-- **Resolvida:** `store.resolve`/`reopen` (sem mexer em `updatedAt`), item riscado no Painel com Reabrir, linha `**✅ Resolvida**` no markdown.
+- **Resolvida:** `store.resolve`/`reopen` (sem mexer em `updatedAt`), item riscado no Painel com check pixel verde e Reabrir, linha `**Resolvida**` no markdown (sem emoji, pedido do dev).
 
 Detalhes e decisões: `.specs/features/2026-11-13-modo-anotacao/design.md`, `.specs/features/2026-11-14-diversao/design.md` e `.specs/features/2026-11-14-raio-x/design.md`.

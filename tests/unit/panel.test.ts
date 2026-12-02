@@ -362,7 +362,8 @@ describe('panel', () => {
     expect(resolved!.classList.contains('pxa-item--resolved')).toBe(true)
     expect(open!.classList.contains('pxa-item--resolved')).toBe(false)
     const summary = resolved!.querySelector('.pxa-item-resolution')!
-    expect(summary.textContent).toBe('✅ alinhei o <b>botão</b>') // texto, nunca HTML
+    expect(summary.textContent).toBe('alinhei o <b>botão</b>') // texto, nunca HTML
+    expect(summary.querySelector('svg[shape-rendering="crispEdges"]')).not.toBeNull() // check pixel, sem emoji
     expect(summary.querySelector('b')).toBeNull()
     expect(open!.querySelector('.pxa-item-resolution')).toBeNull()
     store.reopen(a.id)
