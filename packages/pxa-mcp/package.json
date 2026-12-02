@@ -1,0 +1,13 @@
+{
+  "name": "pxa-mcp",
+  "version": "0.1.0",
+  "description": "Servidor MCP local do PixelAnnotator (PxA): liga o Claude Code às abas com o PxA ligado.",
+  "type": "module",
+  "bin": { "pxa-mcp": "dist/index.mjs" },
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=20" },
+  "license": "MIT",
+  "scripts": { "build": "vite build" },
+  "dependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "ws": "^8.23.1", "zod": "^4.6.7" },
+  "devDependencies": { "@types/ws": "^8" }
+}
