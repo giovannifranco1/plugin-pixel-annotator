@@ -15,7 +15,7 @@ export interface BridgeRouterDeps {
   profile: () => Profile
   tabs: { send(tabId: number, msg: PxaMessage): Promise<unknown> }
   openOptions: () => Promise<void>
-  /** Avisa a página de Configurações; sem a página aberta o envio falha e é ignorado. */
+  /** Avisa a página de Configurações; sem a página aberta o envio falha e é ignorado. As abas ligadas recebem por `tabs.send`. */
   broadcast: (msg: PxaMessage) => void
 }
 
@@ -72,7 +72,14 @@ export function createBridgeRouter(deps: BridgeRouterDeps): BridgeRouter {
     }
   }
 
-  client.onStatus((status: BridgeStatus) => deps.broadcast({ type: 'pxa:bridge-status-changed', status }))
+  // `broadcast` (runtime.sendMessage) só chega às páginas da extensão. As abas com o PxA ligado (todas
+  // estão em linkedTabs, liberadas ou não) recebem pelo tabs.sendMessage: é onde a janela de
+  // Configurações pode estar aberta (JANE-04). O status nunca carrega o token.
+  client.onStatus((status: BridgeStatus) => {
+    const msg: PxaMessage = { type: 'pxa:bridge-status-changed', status }
+    deps.broadcast(msg)
+    for (const tabId of linkedTabs.keys()) deps.tabs.send(tabId, msg).catch(() => {})
+  })
 
   return {
     onMessage(msg, sender) {

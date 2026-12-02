@@ -1,3 +1,4 @@
+import { SETTINGS_CSS, WAIT_VAR } from './settings-styles'
 import { THEMES, themeVarsCss } from './themes'
 
 // CSS da UI do PxA. Vive só dentro do shadow root: o CSS da página não entra e o nosso não vaza.
@@ -7,6 +8,7 @@ export const STYLES = `
 .pxa-layer {
   /* Tema Padrão (TEMA-03). ui/themes.ts troca estes valores no layer. */
   ${themeVarsCss(THEMES[0]!)}
+  ${WAIT_VAR}
   position: fixed; inset: 0; pointer-events: none;
   font: 12px/1.4 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   color: var(--pxa-ink); -webkit-font-smoothing: none; image-rendering: pixelated;
@@ -258,6 +260,14 @@ svg[shape-rendering="crispEdges"] { display: block; image-rendering: pixelated; 
 .pxa-changelog li { margin: 2px 0; line-height: 1.35; }
 .pxa-changelog code { padding: 0 2px; background: var(--pxa-hover); }
 
+/* Configurações (feature 2026-12-02-ui-configuracoes-janela): janela .pxa-window com o mesmo CSS da página de opções. */
+.pxa-settings { width: 460px; }
+.pxa-settings > header { align-items: center; }
+.pxa-settings-title { flex: 1; min-width: 0; }
+.pxa-settings-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 10px 2px; }
+.pxa-settings .pxa-page section { margin-bottom: 12px; padding: 10px 10px 12px; box-shadow: 2px 2px 0 var(--pxa-ink); }
+.pxa-settings .pxa-page section > h2 { margin: -10px -10px 10px; padding: 3px 10px; font-size: 12px; }
+${SETTINGS_CSS}
 /* Destaque da Ponte MCP (DEST): moldura pixel piscando + balão com a pergunta do Claude. */
 .pxa-ask-hl { position: relative; z-index: 5; }
 .pxa-ask-hl .pxa-box {

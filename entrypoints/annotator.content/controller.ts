@@ -22,6 +22,7 @@ import { createOverlay } from './ui/overlay'
 import { createPanel } from './ui/panel'
 import { createFun } from './ui/fun'
 import { createChangelog, type ChangelogDeps } from './ui/changelog'
+import { createSettings } from './ui/settings'
 import { defaultProfile, type Profile } from '@/lib/profile'
 import { createProfileStorage, type ProfileStorage } from '@/lib/profile-storage'
 import { showToast } from './ui/toast'
@@ -35,7 +36,7 @@ export interface ControllerDeps {
   store?: AnnotationStore
   capture?: (el: Element, note: string, settings: { shot: boolean; css: boolean }) => Promise<AnnotationDraft>
   raioX?: RaioXDeps
-  /** Perfil (storage.local) compartilhado por Diversão e Changelog. */
+  /** Perfil (storage.local) compartilhado por Diversão, Changelog e Configurações. */
   profile?: ProfileStorage
   /** Changelog (NOVI): versão e texto. */
   changelog?: ChangelogDeps
@@ -219,13 +220,15 @@ export function createController(deps: ControllerDeps = {}) {
     onReopen(id) {
       if (store.reopen(id)) bridgeLink?.notifyReopen(id) // RESO-03: o Claude fica sabendo
     },
-    onOptions: () => void Promise.resolve(browser.runtime.sendMessage({ type: 'pxa:open-options' } satisfies PxaMessage)).catch(() => {}), // CONF-01
+    onOptions: () => settings.open(), // JANE-01: janela na página; a aba de opções fica de reserva (JANE-06)
   }, raioX.tools)
 
-  // Um Perfil só para Diversão e Changelog: as gravações entram na mesma fila e não se sobrepõem.
+  // Um Perfil só para Diversão, Changelog e Configurações: as gravações entram na mesma fila e não se sobrepõem.
   const profile = deps.profile ?? createProfileStorage()
   const fun = createFun(ui, store, panel.mount, { storage: profile })
   const changelog = createChangelog(ui, { ...deps.changelog, storage: profile, onNewsChange: (news) => panel.setNews(news) })
+  const { send, listen } = { ...bridgeDefaults, ...deps.bridge }
+  const settings = createSettings(ui, { send, listen, storage: profile })
   if (deps.unloadGuard ?? true) installUnloadGuard(store)
 
   /** Modo Apresentação (APRE-01..06): hover/clique de anotar ignoram estados fora de `active`. */
@@ -309,6 +312,7 @@ export function createController(deps: ControllerDeps = {}) {
     for (const undo of teardown.splice(0)) undo()
     raioX.reset()
     changelog.hide()
+    settings.hide() // JANE-09
     overlay.hide()
     markers.hideAll()
     panel.hide()

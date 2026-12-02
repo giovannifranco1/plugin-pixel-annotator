@@ -1,4 +1,4 @@
-import { test as base, chromium, type BrowserContext, type Page, type Worker } from '@playwright/test'
+import { test as base, chromium, type BrowserContext, type Locator, type Page, type Worker } from '@playwright/test'
 import path from 'node:path'
 import { PORT } from './port'
 
@@ -169,15 +169,25 @@ export async function openOptions(context: BrowserContext, sw: Worker): Promise<
   return page
 }
 
-/** Status da ponte na página de Configurações (região `role=status`). */
-export const bridgeStatus = (options: Page) => options.getByRole('status')
+/** Status da ponte nas Configurações (região `role=status`), na página de opções ou na janela. */
+export const bridgeStatus = (options: Page | Locator) => options.getByRole('status')
+
+/** Janela "Configurações do PxA" aberta pelo ⋮ do Painel (JANE-01). */
+export const settingsWindow = (page: Page) => pxa(page).locator('.pxa-settings')
+
+/** Abre a janela de Configurações pelo menu ⋮ do Painel (PxA já ligado na página). */
+export async function openSettingsWindow(page: Page): Promise<Locator> {
+  await (await menuItem(page, 'Configurações')).click()
+  const win = settingsWindow(page)
+  await expect(win).toBeVisible()
+  return win
+}
 
 /**
- * Pareia a extensão com o servidor (CONE-04): Porta nas Configurações, código do `pxa_pair`, Parear,
- * espera "Conectado". Devolve a página de Configurações, que fica aberta.
+ * Pareia a extensão com o servidor (CONE-04) numa tela de Configurações (a página de opções ou a janela):
+ * Porta, Testar até o background ler a Porta nova, código do `pxa_pair`, Parear, espera "Conectado".
  */
-export async function pair(context: BrowserContext, sw: Worker, mcp: McpClient, port: number): Promise<Page> {
-  const options = await openOptions(context, sw)
+export async function pairIn(options: Page | Locator, mcp: McpClient, port: number): Promise<void> {
   const portInput = options.getByLabel('Porta')
   await portInput.fill(String(port))
   await portInput.blur()
@@ -192,5 +202,11 @@ export async function pair(context: BrowserContext, sw: Worker, mcp: McpClient, 
   await options.getByLabel('Código').fill(code!)
   await options.getByRole('button', { name: 'Parear', exact: true }).click()
   await expect(bridgeStatus(options)).toHaveText('Conectado')
+}
+
+/** Pareia pela página de opções (CONE-04) e devolve essa página, que fica aberta. */
+export async function pair(context: BrowserContext, sw: Worker, mcp: McpClient, port: number): Promise<Page> {
+  const options = await openOptions(context, sw)
+  await pairIn(options, mcp, port)
   return options
 }

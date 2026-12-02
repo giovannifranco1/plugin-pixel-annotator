@@ -26,7 +26,7 @@ pixel-annotator/
 │                                 # + Raio-X: boxes (pool do destaque), audit-report, draggable (arrastar janela), loupe
 │                                 # + Equipe e Claude: presentation (Modo Apresentação), draw-editor (Desenho no print)
 │                                 # + Changelog: changelog (janela + ponto de novidade)
-│                                 # + Ponte MCP: ask-highlight (Destaque com Sim/Não)
+│                                 # + Ponte MCP: ask-highlight (Destaque com Sim/Não), settings + settings-styles (janela de Configurações)
 ├── lib/                          # lógica pura testável
 │   ├── types.ts  store.ts  messages.ts  format.ts  persist.ts (espelho do store, PERS-01)
 │   ├── selector.ts  viewport.ts  css-filter.ts  outer-html.ts  crop.ts  resolve.ts

@@ -13,6 +13,10 @@ export interface OptionsDeps {
   /** Mensagens do background (`pxa:bridge-status-changed`); devolve o desligador. */
   onBroadcast: (cb: (msg: PxaMessage) => void) => () => void
   storage: ProfileStorage
+  /** Onde aplicar o tema: o `<html>` da página de opções (padrão) ou o layer do PxA na janela (JANE-05). */
+  themeTarget?: HTMLElement
+  /** Cabeçalho com mascote e título; a janela na página tem o seu próprio (JANE-01). Padrão: `true`. */
+  header?: boolean
 }
 
 /** CONE-06: motivo do `pair-error` → texto da tela. `no-server` depende da porta: `noServerText`. */
@@ -64,6 +68,7 @@ function section(title: string, ...children: Node[]) {
  * Toda mudança grava no Perfil na hora (CONF-02); o status da ponte vem do background.
  */
 export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
+  const themeTarget = deps.themeTarget ?? document.documentElement
   let profile: Profile = defaultProfile()
   let status: BridgeStatus = { state: 'unpaired' }
   let retryAt: number | null = null
@@ -223,7 +228,7 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
   const themeSelect = el('select', {}, ...THEMES.map((t) => el('option', { value: t.id }, t.label)))
   themeSelect.addEventListener('change', () => {
     const id = themeSelect.value as ThemeId
-    applyTheme(document.documentElement, id) // CONF-04: na hora, antes de gravar
+    applyTheme(themeTarget, id) // CONF-04: na hora, antes de gravar
     void save((p) => ({ ...p, theme: id }))
   })
   const sound = checkbox('Som', (on) => void save((p) => ({ ...p, sound: on })))
@@ -232,14 +237,16 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
     el('div', { className: 'pxa-row' }, el('label', { className: 'pxa-field' }, 'Tema', themeSelect), sound.label),
   )
 
-  const header = el('header', {}, pixelIcon(MASCOT.idle, 2, MASCOT_PALETTE), el('h1', {}, 'Configurações do PxA'))
-  root.replaceChildren(el('main', { className: 'pxa-page' }, header, connection, claude, sites, captureSec, profileSec))
+  const header = deps.header === false ? [] : [el('header', {}, pixelIcon(MASCOT.idle, 2, MASCOT_PALETTE), el('h1', {}, 'Configurações do PxA'))]
+  root.replaceChildren(el('main', { className: 'pxa-page' }, ...header, connection, claude, sites, captureSec, profileSec))
 
   // ── Render ─────────────────────────────────────────────────────────────────
   function render(p: Profile) {
     profile = p
-    applyTheme(document.documentElement, p.theme)
-    if (document.activeElement !== portInput) portInput.value = String(p.bridgePort)
+    applyTheme(themeTarget, p.theme)
+    // Na janela o foco fica no shadow root: `document.activeElement` seria o host do PxA.
+    const focused = (portInput.getRootNode() as Document | ShadowRoot).activeElement
+    if (focused !== portInput) portInput.value = String(p.bridgePort)
     highlight.input.checked = p.claude.highlight
     resolve.input.checked = p.claude.resolve
     shot.input.checked = p.capture.shot

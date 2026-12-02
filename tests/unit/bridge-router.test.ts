@@ -193,4 +193,42 @@ describe('bridge-router', () => {
     expect(broadcast).toHaveBeenCalledWith({ type: 'pxa:bridge-status-changed', status: { state: 'connected' } })
     expect(fromPage({ type: 'pxa:toggle' })).toBeUndefined()
   })
+
+  test('JANE-04 mudança de status vai também para todas as abas ligadas (liberadas ou não), sem token', async () => {
+    const { client, fromTab, tabSend, broadcast } = setup({ profile: { sites: ['http://outro:8080'] }, status: { state: 'unpaired' } })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    await fromTab(2, { type: 'pxa:bridge-state', state: info({ origin: 'http://outro:8080', url: 'http://outro:8080/' }) })
+    client.setStatus({ state: 'connecting' })
+    const msg = { type: 'pxa:bridge-status-changed', status: { state: 'connecting' } }
+    expect(broadcast).toHaveBeenCalledWith(msg)
+    expect(tabSend).toHaveBeenCalledWith(1, msg)
+    expect(tabSend).toHaveBeenCalledWith(2, msg)
+    // Aba desligada não recebe mais.
+    await fromTab(2, { type: 'pxa:bridge-gone' })
+    tabSend.mockClear()
+    client.setStatus({ state: 'connected' })
+    expect(tabSend.mock.calls.map(([id]) => id)).toEqual([1])
+    // Aba que sumiu sem avisar: o envio falha e é ignorado.
+    tabSend.mockRejectedValueOnce(new Error('Receiving end does not exist'))
+    client.setStatus({ state: 'disconnected', reason: 'replaced' })
+    await Promise.resolve()
+  })
+
+  test('JANE-04 nenhuma mensagem para a aba carrega o token, nem as respostas do pair/status pedidos pela aba', async () => {
+    const { client, fromTab, tabSend, router } = setup({ status: { state: 'unpaired' } })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    const replies = await Promise.all([
+      fromTab(1, { type: 'pxa:bridge-status' }),
+      fromTab(1, { type: 'pxa:bridge-pair', code: 'PXA-4F9K' }),
+      fromTab(1, { type: 'pxa:bridge-probe' }),
+      fromTab(1, { type: 'pxa:bridge-disconnect' }),
+      fromTab(1, { type: 'pxa:bridge-reconnect' }),
+    ])
+    expect(client.pair).toHaveBeenCalledWith('PXA-4F9K')
+    expect(client.disconnect).toHaveBeenCalledTimes(1)
+    expect(client.reconnect).toHaveBeenCalledTimes(1)
+    for (const s of [{ state: 'connecting' }, { state: 'connected' }, { state: 'unpaired', hint: 'novo-codigo' }] as BridgeStatus[]) client.setStatus(s)
+    await router.onRequest(req())
+    expect(JSON.stringify([replies, tabSend.mock.calls])).not.toMatch(/token/i)
+  })
 })

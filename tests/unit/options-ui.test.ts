@@ -27,7 +27,11 @@ afterEach(() => {
 })
 
 /** Monta a página com o status e as respostas do background escolhidas pelo teste. */
-async function mount(status: BridgeStatus = { state: 'unpaired' }, reply: Reply = () => undefined) {
+async function mount(
+  status: BridgeStatus = { state: 'unpaired' },
+  reply: Reply = () => undefined,
+  extra: Pick<Parameters<typeof createOptionsUi>[1], 'themeTarget' | 'header'> = {},
+) {
   const send = vi.fn(async (msg: PxaMessage) => (msg.type === 'pxa:bridge-status' ? status : reply(msg)))
   const storage = createProfileStorage(fakeBrowser.storage.local as never)
   ui = createOptionsUi(root, {
@@ -37,6 +41,7 @@ async function mount(status: BridgeStatus = { state: 'unpaired' }, reply: Reply 
       return () => (broadcast = undefined)
     },
     storage,
+    ...extra,
   })
   await ui.ready
   return { send, storage }
@@ -228,5 +233,44 @@ describe('options-ui', () => {
     await fakeBrowser.storage.local.set({ [PROFILE_KEY]: { ...(await stored()), theme: 'padrao' } })
     await expect.poll(() => html.dataset.pxaTheme).toBe('padrao')
     expect(theme.value).toBe('padrao')
+  })
+
+  test('CONF-01 a página de opções continua com o cabeçalho e o tema no <html>', async () => {
+    await mount()
+    expect(q('h1').textContent).toBe('Configurações do PxA')
+  })
+
+  test('JANE-01 dentro da janela: sem cabeçalho próprio', async () => {
+    await mount(undefined, undefined, { header: false })
+    expect(root.querySelector('h1')).toBeNull()
+    expect(root.querySelectorAll('section > h2')).toHaveLength(5)
+  })
+
+  test('JANE-05 com themeTarget o tema vai para o alvo, não para o <html>', async () => {
+    const layer = document.createElement('div')
+    await mount(undefined, undefined, { themeTarget: layer })
+    const theme = labeled('Tema')
+    theme.value = 'noite'
+    theme.dispatchEvent(new Event('change'))
+    expect(layer.dataset.pxaTheme).toBe('noite')
+    expect(document.documentElement.dataset.pxaTheme).toBeUndefined()
+    await expect.poll(async () => (await stored()).theme).toBe('noite')
+    expect(document.documentElement.style.getPropertyValue('--pxa-paper')).toBe('')
+  })
+
+  test('JANE-03 dentro de um shadow root, a Porta em edição não é sobrescrita por outra aba', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    root = document.createElement('div')
+    shadow.append(root)
+    await mount()
+    const port = labeled('Porta')
+    port.focus()
+    expect(shadow.activeElement).toBe(port)
+    port.value = '9'
+    await fakeBrowser.storage.local.set({ [PROFILE_KEY]: { ...(await stored()), sound: true } })
+    await expect.poll(async () => labeled('Som').checked).toBe(true)
+    expect(port.value).toBe('9')
   })
 })

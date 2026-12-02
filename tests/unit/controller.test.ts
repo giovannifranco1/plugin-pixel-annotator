@@ -376,15 +376,16 @@ describe('controller', () => {
     expect(sent).toContainEqual({ type: 'pxa:bridge-reopen', id: a.id })
   })
 
-  test('CONF-01 item Configurações no menu de ações pede pxa:open-options', async () => {
+  test('JANE-01 item Configurações no menu de ações abre a janela, sem pedir aba (CONF-01 vira reserva)', async () => {
     const send = vi.spyOn(browser.runtime, 'sendMessage').mockRejectedValue(new Error('sem background'))
     try {
       const c = createController({ ui, capture, bridge: { send: async () => {}, listen: () => () => {} } })
       c.toggle()
       ui.root.querySelector<HTMLButtonElement>('header button[aria-label="Ações"]')!.click()
       Array.from(ui.root.querySelectorAll<HTMLButtonElement>('.pxa-menu .pxa-menu-item')).find((b) => b.textContent === 'Configurações')!.click()
-      expect(send).toHaveBeenCalledWith({ type: 'pxa:open-options' })
-      await Promise.resolve() // a rejeição é engolida (sem unhandled rejection)
+      expect(ui.root.querySelector<HTMLElement>('.pxa-settings')!.style.display).not.toBe('none')
+      expect(send).not.toHaveBeenCalledWith({ type: 'pxa:open-options' })
+      await Promise.resolve()
     } finally {
       send.mockRestore()
     }

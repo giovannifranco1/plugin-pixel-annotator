@@ -44,6 +44,7 @@
   - **Perfil:** tema, som, mascote (já existe).
 - **Ordem sugerida do 1º corte:** Settings + conexão → `highlight` → `preview_css` com variantes → `ghost_overlay`. `annotate` na segunda leva.
 - **Antes de implementar:** ADR do transporte e de qualquer permissão nova em `.specs/decisions/`; confirmar se o WebSocket para localhost dispensa permissão no Firefox; o service worker MV3 só fica vivo com WebSocket a partir do Chrome 116 (mínimo hoje é 95).
+**Configurações em janela na página** - FEITA em 2026-12-02 (`.specs/features/2026-12-02-ui-configuracoes-janela/`: ⋮ → Configurações abre janela arrastável, como Detector e Changelog; página de opções fica de reserva)
 **Persistência de anotações por origem** - FEITA em 2026-11-14 (PERS-01, IndexedDB do site, pedido do dev)
 **Changelog na extensão** - FEITA em 2026-11-16 (`.specs/features/2026-11-16-changelog/`: item Changelog no menu de ações + ponto de novidade)
 

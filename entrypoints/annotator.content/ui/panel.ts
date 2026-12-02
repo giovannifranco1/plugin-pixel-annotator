@@ -17,7 +17,7 @@ export interface PanelActions {
   onDraw(id: string): void // DESE-01
   onChangelog(): void // NOVI-01
   onReopen(id: string): void // RESO-03
-  onOptions(): void // CONF-01
+  onOptions(): void // CONF-01 / JANE-01
 }
 
 /** Ferramenta liga/desliga que outra feature põe no menu de ações (Raio-X: Detector e Lupa). */
@@ -138,7 +138,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       menuItem('Exportar .zip', 'Baixar feedback.md, pxa.json e os prints', () => actions.onExportZip(), empty),
       sep(),
       changelogItem(),
-      menuItem('Configurações', 'Abrir as configurações do PxA numa aba', () => actions.onOptions()),
+      menuItem('Configurações', 'Abrir as configurações do PxA', () => actions.onOptions()),
     ]
   }
 
