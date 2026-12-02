@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { createBridgeRouter, type RouterClient } from '@/lib/bridge-router'
 import type { BridgeStatus } from '@/lib/bridge-client'
-import type { BridgeMessage, Req } from '@/lib/bridge-protocol'
+import { MAX_SEND_IDS, type BridgeMessage, type Req } from '@/lib/bridge-protocol'
 import { defaultProfile, type Profile } from '@/lib/profile'
 import type { BridgeTabInfo, PxaMessage } from '@/lib/messages'
 
@@ -249,5 +249,45 @@ describe('bridge-router', () => {
     for (const s of [{ state: 'connecting' }, { state: 'connected' }, { state: 'unpaired', hint: 'novo-codigo' }] as BridgeStatus[]) client.setStatus(s)
     await router.onRequest(req())
     expect(JSON.stringify([replies, tabSend.mock.calls])).not.toMatch(/token/i)
+  })
+
+  test('ENVI-04 bridge-send de aba ligada e liberada vira send com a origem da aba e os ids', async () => {
+    const { client, fromTab } = setup()
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    const res = await fromTab(1, { type: 'pxa:bridge-send', ids: ['a1', 'a2'] })
+    expect(res).toEqual({ ok: true })
+    expect(client.sent.at(-1)).toEqual({ t: 'send', origin: ORIGIN, ids: ['a1', 'a2'] })
+  })
+
+  test('ENVI-04 bridge-send sem Ponte conectada responde not-connected e não manda nada', async () => {
+    const { client, fromTab } = setup({ status: { state: 'disconnected', retryInMs: 1000, reason: 'server-gone' } })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(await fromTab(1, { type: 'pxa:bridge-send', ids: ['a1'] })).toEqual({ ok: false, error: 'not-connected' })
+    expect(client.sent.some((m) => m.t === 'send')).toBe(false)
+  })
+
+  test('ENVI-06 bridge-send de origem fora dos Sites liberados responde site-blocked e não manda nada', async () => {
+    const { client, fromTab } = setup({ profile: { sites: ['http://outro:8080'] } })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(await fromTab(1, { type: 'pxa:bridge-send', ids: ['a1'] })).toEqual({ ok: false, error: 'site-blocked' })
+    expect(client.sent.some((m) => m.t === 'send')).toBe(false)
+  })
+
+  test('ENVI-04 bridge-send de aba não ligada (ou ids vazios) responde not-linked / bad-args', async () => {
+    const { client, fromTab } = setup()
+    expect(await fromTab(9, { type: 'pxa:bridge-send', ids: ['a1'] })).toEqual({ ok: false, error: 'not-linked' })
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(await fromTab(1, { type: 'pxa:bridge-send', ids: [] })).toEqual({ ok: false, error: 'bad-args' })
+    expect(client.sent.some((m) => m.t === 'send')).toBe(false)
+  })
+
+  test('ENVI-04 bridge-send acima do teto do servidor (MAX_SEND_IDS) responde bad-args em vez de sumir no servidor', async () => {
+    const { client, fromTab } = setup()
+    await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+    expect(MAX_SEND_IDS).toBe(100)
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `a${i}`)
+    expect(await fromTab(1, { type: 'pxa:bridge-send', ids: ids(101) })).toEqual({ ok: false, error: 'bad-args' })
+    expect(client.sent.some((m) => m.t === 'send')).toBe(false)
+    expect(await fromTab(1, { type: 'pxa:bridge-send', ids: ids(100) })).toEqual({ ok: true })
   })
 })

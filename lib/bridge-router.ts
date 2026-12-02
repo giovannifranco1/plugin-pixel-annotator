@@ -1,8 +1,8 @@
 // Roteador da ponte MCP no background: registro de Abas ligadas, filtros (Sites liberados,
 // "Claude pode…") e mensagens da página de Configurações. Puro: client, Perfil e abas injetados.
 import type { BridgeClient, BridgeStatus } from './bridge-client'
-import { isSiteAllowed, normalizeOrigin, type Req, type Res, type TabState } from './bridge-protocol'
-import type { BridgeAck, BridgeReqResponse, PxaMessage } from './messages'
+import { isSiteAllowed, MAX_SEND_IDS, normalizeOrigin, type Req, type Res, type TabState } from './bridge-protocol'
+import type { BridgeAck, BridgeReqResponse, BridgeSendResponse, PxaMessage } from './messages'
 import type { Profile } from './profile'
 
 export type RouterClient = Pick<
@@ -72,6 +72,17 @@ export function createBridgeRouter(deps: BridgeRouterDeps): BridgeRouter {
     }
   }
 
+  /** ENVI-04/06: só sai com a Ponte conectada e a origem da aba liberada. O servidor não confirma. */
+  function sendToClaude(tabId: number | undefined, ids: unknown): BridgeSendResponse {
+    const tab = tabId === undefined ? undefined : linkedTabs.get(tabId)
+    if (!tab) return { ok: false, error: 'not-linked' }
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_SEND_IDS || !ids.every((id) => typeof id === 'string')) return { ok: false, error: 'bad-args' }
+    if (client.status().state !== 'connected') return { ok: false, error: 'not-connected' }
+    if (!allowed(tab)) return { ok: false, error: 'site-blocked' }
+    client.send({ t: 'send', origin: tab.origin, ids })
+    return { ok: true }
+  }
+
   // `broadcast` (runtime.sendMessage) só chega às páginas da extensão. As abas com o PxA ligado (todas
   // estão em linkedTabs, liberadas ou não) recebem pelo tabs.sendMessage: é onde a janela de
   // Configurações pode estar aberta (JANE-04). O status nunca carrega o token.
@@ -99,6 +110,8 @@ export function createBridgeRouter(deps: BridgeRouterDeps): BridgeRouter {
         case 'pxa:bridge-reopen':
           if (tabId !== undefined) reopenElsewhere(tabId, msg.id, sender)
           return Promise.resolve(undefined)
+        case 'pxa:bridge-send':
+          return Promise.resolve(sendToClaude(tabId, msg.ids))
         case 'pxa:open-options':
           return deps.openOptions().then(() => undefined)
         case 'pxa:bridge-status':

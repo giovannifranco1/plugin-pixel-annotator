@@ -28,7 +28,12 @@ export interface Profile {
   sites: string[]
   /** O que a captura guarda por anotação (CAPT-01/02). */
   capture: { shot: boolean; css: boolean; errors: boolean; errorWindowMs: ErrorWindowMs }
+  /** Mandar pro Claude (ENVI-01): copiar o pedido ou mandar pelo canal do Claude Code. */
+  sendMode: SendMode
 }
+
+export const SEND_MODES = ['copy', 'channel'] as const
+export type SendMode = (typeof SEND_MODES)[number]
 
 export const ERROR_WINDOWS = [30_000, 60_000, 300_000] as const
 export type ErrorWindowMs = (typeof ERROR_WINDOWS)[number]
@@ -42,6 +47,7 @@ export function defaultProfile(): Profile {
     claude: { highlight: true, resolve: true, preview: true, variants: 1 },
     sites: [],
     capture: { shot: true, css: true, errors: true, errorWindowMs: 60_000 },
+    sendMode: 'copy',
   }
 }
 
@@ -77,5 +83,6 @@ export function normalizeProfile(raw: unknown): Profile {
     if (typeof c.errors === 'boolean') p.capture.errors = c.errors
     if (ERROR_WINDOWS.includes(c.errorWindowMs as ErrorWindowMs)) p.capture.errorWindowMs = c.errorWindowMs as ErrorWindowMs
   }
+  if (SEND_MODES.includes(raw.sendMode as SendMode)) p.sendMode = raw.sendMode as SendMode
   return p
 }

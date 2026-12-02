@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { defaultProfile, normalizeProfile } from '@/lib/profile'
 
-const NEW = { bridgePort: 7357, claude: { highlight: true, resolve: true, preview: true, variants: 1 }, sites: [] as string[], capture: { shot: true, css: true, errors: true, errorWindowMs: 60_000 } }
+const NEW = { bridgePort: 7357, claude: { highlight: true, resolve: true, preview: true, variants: 1 }, sites: [] as string[], capture: { shot: true, css: true, errors: true, errorWindowMs: 60_000 }, sendMode: 'copy' as const }
 
 describe('perfil', () => {
   test('SOM-01 perfil padrão: som desligado, tema Padrão', () => {
@@ -82,5 +82,11 @@ describe('perfil: configurações da ponte', () => {
   test('CONE-01 bridgePort fora de 1024–65535 volta a 7357', () => {
     for (const v of [1024, 65535, 8000]) expect(normalizeProfile({ bridgePort: v }).bridgePort).toBe(v)
     for (const v of [80, 1023, 65536, 7357.5, '8000', null]) expect(normalizeProfile({ bridgePort: v }).bridgePort).toBe(7357)
+  })
+
+  test('ENVI-01 Modo de envio: padrão Copiar pedido; Canal é gravado; valor inválido volta ao padrão', () => {
+    expect(defaultProfile().sendMode).toBe('copy')
+    expect(normalizeProfile({ sendMode: 'channel' }).sendMode).toBe('channel')
+    expect(normalizeProfile({ sendMode: 'telepatia' }).sendMode).toBe('copy')
   })
 })

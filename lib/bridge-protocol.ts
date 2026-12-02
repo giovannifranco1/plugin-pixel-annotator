@@ -50,6 +50,10 @@ export type Denied = { t: 'denied'; reason: DeniedReason }
 export type TabState = { t: 'tab-state'; tabId: number; origin: string; url: string; title: string; usedAt: number; annotations: BridgeAnnotation[] }
 export type TabGone = { t: 'tab-gone'; tabId: number }
 export type Sync = { t: 'sync'; tabs: Omit<TabState, 't'>[] }
+/** Mandar pro Claude no modo Canal (ENVI-04): o servidor vira isso em `notifications/claude/channel`. Sem resposta. */
+export type Send = { t: 'send'; origin: string; ids: string[] }
+/** Teto de ids por `send`: o roteador recusa acima disso (`bad-args`) e a aba manda em lotes (ENVI-04). */
+export const MAX_SEND_IDS = 100
 
 // Pedido/resposta correlacionados por `id`
 export type ReqOp = 'get' | 'highlight' | 'resolve' | 'reopen' | 'preview' | 'variants'
@@ -62,13 +66,13 @@ export type Pong = { t: 'pong' }
 export type BridgeMessage =
   | Probe | ProbeOk | Pair | Paired | PairError
   | Hello | Welcome | Denied
-  | TabState | TabGone | Sync
+  | TabState | TabGone | Sync | Send
   | Req | Res
   | Ping | Pong
 
 const TYPES: ReadonlySet<string> = new Set([
   'probe', 'probe-ok', 'pair', 'paired', 'pair-error', 'hello', 'welcome', 'denied',
-  'tab-state', 'tab-gone', 'sync', 'req', 'res', 'ping', 'pong',
+  'tab-state', 'tab-gone', 'sync', 'send', 'req', 'res', 'ping', 'pong',
 ])
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>

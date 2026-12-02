@@ -79,4 +79,9 @@ describe('bridge-protocol', () => {
   test('constantes do protocolo', () => {
     expect([BRIDGE_VERSION, DEFAULT_PORT, CLOSE_REPLACED, CLOSE_DENIED]).toEqual([1, 7357, 4001, 4003])
   })
+
+  test('ENVI-04 mensagem send (extensão → servidor) com origem e ids é reconhecida', () => {
+    const m = { t: 'send', origin: 'http://localhost:3000', ids: ['a1', 'a2'] }
+    expect(parseMessage(JSON.stringify(m))).toEqual(m)
+  })
 })

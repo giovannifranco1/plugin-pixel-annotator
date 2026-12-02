@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { createBridgeClient, WAKE_MIN_GAP_MS, type BridgeStatus, type WebSocketLike } from '@/lib/bridge-client'
+import { createBridgeClient, toneOf, WAKE_MIN_GAP_MS, type BridgeStatus, type WebSocketLike } from '@/lib/bridge-client'
 import { BRIDGE_VERSION, CLOSE_DENIED, CLOSE_REPLACED, KEEPALIVE_MS, type BridgeMessage, type Req, type Res } from '@/lib/bridge-protocol'
 
 class FakeSocket implements WebSocketLike {
@@ -400,5 +400,19 @@ describe('bridge-client', () => {
   test('WebSocket real satisfaz WebSocketLike', () => {
     const make: (url: string) => WebSocketLike = (url) => new WebSocket(url)
     expect(typeof make).toBe('function')
+  })
+})
+
+describe('toneOf', () => {
+  test('CONX-01 uma cor por estado, a mesma nas Configurações e no Painel', () => {
+    const cases: Array<[BridgeStatus, string]> = [
+      [{ state: 'connected' }, 'ok'],
+      [{ state: 'connecting' }, 'wait'],
+      [{ state: 'disconnected', retryInMs: 1000, reason: 'server-gone' }, 'wait'],
+      [{ state: 'unpaired' }, 'idle'],
+      [{ state: 'disconnected', reason: 'replaced' }, 'alert'],
+      [{ state: 'disconnected', reason: 'version' }, 'alert'],
+    ]
+    for (const [s, tone] of cases) expect(toneOf(s)).toBe(tone)
   })
 })

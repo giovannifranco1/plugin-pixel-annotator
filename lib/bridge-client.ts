@@ -12,6 +12,16 @@ export type BridgeStatus =
   /** Estados finais: sem retry automático. `replaced` só sai com `reconnect()`. */
   | { state: 'disconnected'; reason: 'replaced' | 'version' }
 
+/** Cor do estado da Ponte, a mesma nas Configurações e no indicador do Painel (CONX-01). */
+export type BridgeTone = 'ok' | 'wait' | 'idle' | 'alert'
+
+export function toneOf(s: BridgeStatus): BridgeTone {
+  if (s.state === 'connected') return 'ok'
+  if (s.state === 'unpaired') return 'idle'
+  if (s.state === 'connecting' || 'retryInMs' in s) return 'wait'
+  return 'alert' // `replaced` ou `version`: sem retry automático
+}
+
 /** O mínimo do `WebSocket` que o cliente usa; `new WebSocket(url)` satisfaz. */
 export interface WebSocketLike {
   readonly readyState: number
