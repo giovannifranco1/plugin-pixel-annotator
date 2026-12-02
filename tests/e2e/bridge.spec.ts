@@ -7,7 +7,9 @@ import {
   BASE,
   bridgeStatus,
   callTool,
+  editor,
   expect,
+  exportZip,
   freePort,
   itemAction,
   items,
@@ -18,6 +20,7 @@ import {
   pair,
   pairIn,
   pngSize,
+  previewSheets,
   pxa,
   startMcp,
   test as harness,
@@ -287,3 +290,185 @@ test('JANE-05/JANE-08/JANE-09 tema Noite na janela troca o Painel; cabe em 390px
   await expect(win).toBeHidden()
 })
 
+
+// ── Variantes do Claude (fatia 2) ───────────────────────────────────────────
+
+const VARIANTS = [
+  { label: 'Fundo azul', why: 'Destaca a ação principal.', css: '#save { background-color: rgb(0, 0, 255) }' },
+  { label: 'Fundo verde', why: 'Combina com o sucesso ao salvar.', css: '#save { background-color: rgb(0, 128, 0) }' },
+  { label: 'Fundo vermelho', why: 'Chama atenção.', css: '#save { background-color: rgb(255, 0, 0) }' },
+]
+const ORIGINAL_BG = 'rgb(200, 200, 200)' // csp.css
+const picker = (page: Page) => pxa(page).locator('.pxa-variants')
+const saveBg = (page: Page) => page.locator('#save').evaluate((e) => getComputedStyle(e).backgroundColor)
+
+/** Pareia, abre a fixture com CSP `style-src 'self'` e liga o PxA. */
+async function pairedOnCsp({ context, sw, page, toggle, server }: { context: BrowserContext; sw: Worker; page: Page; toggle: (p: Page) => Promise<void>; server: Server }) {
+  const options = await pair(context, sw, server.mcp, server.port)
+  const response = await page.goto(`${BASE}/csp.html`)
+  expect(response?.headers()['content-security-policy']).toBe("style-src 'self'")
+  await toggle(page)
+  expect(await saveBg(page)).toBe(ORIGINAL_BG)
+  return options
+}
+
+/** Anota o botão Salvar (na fixture aberta) e devolve o id lido pelo Servidor PxA. */
+async function annotateSave(page: Page, server: Server, note = 'botão sem destaque') {
+  await annotate(page, '#save', note)
+  await expect.poll(async () => (await listAnnotations(server.mcp))?.length).toBe(1)
+  return (await listAnnotations(server.mcp))![0]!.id as string
+}
+
+test('QTDE-01/QTDE-03/VARI-01..03/HIST-01..03/PREV-05 página com CSP: 3 variantes, alterna, escolhe B, Rodada no Painel e no export; reload tira a Prévia', async ({ context, sw, page, toggle, server }) => {
+  test.setTimeout(60_000)
+  await pairedOnCsp({ context, sw, page, toggle, server })
+
+  // QTDE-01: Variantes = 3 no editor de nota.
+  await page.locator('#save').click()
+  await editor(page).fill('botão sem destaque')
+  const count = pxa(page).getByRole('group', { name: 'Variantes' })
+  await expect(count.locator('[aria-pressed="true"]')).toHaveText('1')
+  await count.getByRole('button', { name: '3', exact: true }).click()
+  await editor(page).press('Enter')
+  await expect(items(page)).toHaveCount(1)
+  await expect.poll(async () => (await listAnnotations(server.mcp))?.[0]?.variantCount).toBe(3)
+  const id = (await listAnnotations(server.mcp))![0]!.id as string
+  // QTDE-03: o get_annotation informa a quantidade pedida.
+  expect(toolText(await callTool(server.mcp, 'get_annotation', { id }))).toContain('Variantes pedidas:** 3')
+
+  // VARI-01: abre o Seletor com A aplicada ao vivo, sob CSP.
+  const pending = callTool(server.mcp, 'propose_variants', { id, variants: VARIANTS })
+  await expect(picker(page)).toBeVisible()
+  await expect(picker(page).locator('.pxa-variant-card')).toHaveCount(3)
+  await expect(picker(page)).not.toContainText('o dev pediu')
+  await expect.poll(() => saveBg(page)).toBe('rgb(0, 0, 255)')
+  expect(await previewSheets(page)).toBe(1) // SEGC-02: folha construída, nada no DOM
+  expect(await page.evaluate(() => document.querySelectorAll('style, link[rel=stylesheet]:not([href="/csp.css"])').length)).toBe(0)
+
+  // VARI-02: teclas trocam; 0 volta ao original.
+  await page.keyboard.press('2')
+  await expect.poll(() => saveBg(page)).toBe('rgb(0, 128, 0)')
+  await page.keyboard.press('0')
+  await expect.poll(() => saveBg(page)).toBe(ORIGINAL_BG)
+  await page.keyboard.press('2')
+  await expect.poll(() => saveBg(page)).toBe('rgb(0, 128, 0)')
+
+  // VARI-03: Escolher devolve B com o CSS; a escolhida fica como Prévia.
+  await picker(page).getByRole('button', { name: 'Escolher', exact: true }).click()
+  const res = await pending
+  expect(res.isError).toBeFalsy()
+  expect(toolText(res)).toMatch(/^escolhida: B — "Fundo verde"/)
+  expect(toolText(res)).toContain(VARIANTS[1]!.css)
+  await expect(picker(page)).toBeHidden()
+  expect(await saveBg(page)).toBe('rgb(0, 128, 0)')
+
+  // HIST-01/HIST-02 e PREV-05: Rodada e selo Prévia no item do Painel.
+  const item = items(page).first()
+  await expect(item.locator('.pxa-item-variants-line')).toHaveText('Variantes: 1 rodada · última: escolhida B "Fundo verde"')
+  await expect(item.locator('.pxa-preview-badge')).toHaveText('Prévia')
+
+  // HIST-05: o get_annotation devolve a rodada ao Claude.
+  expect(toolText(await callTool(server.mcp, 'get_annotation', { id }))).toContain('B — Fundo verde (escolhida)')
+
+  // HIST-03: o feedback.md do zip leva a rodada com o CSS.
+  const { md } = await exportZip(page)
+  expect(md).toContain('### Variantes')
+  expect(md).toContain('**B — Fundo verde (escolhida):** Combina com o sucesso ao salvar.')
+  expect(md).toContain('```css\n#save { background-color: rgb(0, 128, 0) }\n```')
+
+  // PREV-05: recarregar tira a Prévia (o código de verdade entra no reload).
+  await page.reload()
+  expect(await saveBg(page)).toBe(ORIGINAL_BG)
+  expect(await previewSheets(page)).toBe(0)
+})
+
+test('PREV-01..05 preview_css por seletor: Desfazer volta ao original; Manter fica até Remover prévia no Painel', async ({ context, sw, page, toggle, server }) => {
+  await pairedOnCsp({ context, sw, page, toggle, server })
+  const css = '.page-title { color: rgb(0, 128, 0) }'
+  const titleColor = () => page.locator('.page-title').evaluate((e) => getComputedStyle(e).color)
+
+  // PREV-01/PREV-03: Desfazer tira o CSS.
+  let pending = callTool(server.mcp, 'preview_css', { css, message: 'Título verde?', selector: '.page-title' })
+  await expect(picker(page)).toBeVisible()
+  await expect(picker(page)).toContainText('Título verde?')
+  await expect.poll(titleColor).toBe('rgb(0, 128, 0)')
+  await picker(page).getByRole('button', { name: 'Desfazer', exact: true }).click()
+  expect(toolText(await pending)).toMatch(/^desfazer/)
+  await expect.poll(titleColor).toBe('rgb(0, 0, 0)')
+  expect(await previewSheets(page)).toBe(0)
+
+  // PREV-05: Manter deixa a Prévia, com selo no cabeçalho do Painel (alvo por seletor).
+  pending = callTool(server.mcp, 'preview_css', { css, message: 'E agora?', selector: '.page-title' })
+  await expect(picker(page)).toBeVisible()
+  await picker(page).getByRole('button', { name: 'Manter', exact: true }).click()
+  expect(toolText(await pending)).toMatch(/^manter/)
+  expect(await titleColor()).toBe('rgb(0, 128, 0)')
+  const slot = pxa(page).locator('.pxa-preview-slot')
+  await expect(slot.locator('.pxa-preview-badge')).toHaveText('Prévia')
+  await expect(slot).toContainText('.page-title')
+  // PREV-04: nada vira anotação.
+  await expect(items(page)).toHaveCount(0)
+
+  await slot.getByRole('button', { name: 'Remover prévia', exact: true }).click()
+  await expect.poll(titleColor).toBe('rgb(0, 0, 0)')
+  await expect(slot.locator('.pxa-preview-badge')).toHaveCount(0)
+  expect(await previewSheets(page)).toBe(0)
+})
+
+test('SEGC-01 CSS com @import é recusado com texto legível e nada é aplicado', async ({ context, sw, page, toggle, server }) => {
+  await pairedOnCsp({ context, sw, page, toggle, server })
+  const id = await annotateSave(page, server)
+
+  const res = await callTool(server.mcp, 'preview_css', { css: '@import "/x.css"; #save { background-color: rgb(0, 0, 255) }', message: 'm', id })
+  expect(res.isError).toBe(true)
+  expect(toolText(res)).toMatch(/^CSS recusado: o CSS usa @import/)
+  expect(toolText(res)).toContain('Nada foi aplicado')
+
+  const variants = await callTool(server.mcp, 'propose_variants', {
+    id,
+    variants: [VARIANTS[0], { label: 'Fundo de fora', why: 'w', css: '#save { background: url(https://example.com/x.png) }' }],
+  })
+  expect(variants.isError).toBe(true)
+  expect(toolText(variants)).toContain('Variante B ("Fundo de fora")')
+
+  await expect(picker(page)).toBeHidden()
+  expect(await saveBg(page)).toBe(ORIGINAL_BG)
+  expect(await previewSheets(page)).toBe(0)
+})
+
+test('SEGC-03 com Pré-visualizar CSS desligado, preview_css e propose_variants respondem que a ação foi desligada', async ({ context, sw, page, toggle, server }) => {
+  const options = await pairedOnCsp({ context, sw, page, toggle, server })
+  const id = await annotateSave(page, server)
+
+  await options.getByLabel('Pré-visualizar CSS').uncheck()
+  await expect.poll(() => sw.evaluate(async () => (await (globalThis as any).chrome.storage.local.get('pxa:profile'))['pxa:profile']?.claude?.preview)).toBe(false)
+
+  for (const res of [
+    await callTool(server.mcp, 'preview_css', { css: VARIANTS[0]!.css, message: 'm', id }),
+    await callTool(server.mcp, 'propose_variants', { id, variants: VARIANTS }),
+  ]) {
+    expect(res.isError).toBe(true)
+    expect(toolText(res)).toContain('desligou a ação Pré-visualizar CSS')
+  }
+  await expect(picker(page)).toBeHidden()
+  expect(await saveBg(page)).toBe(ORIGINAL_BG)
+})
+
+test('VARI-05 Misturar… devolve o pedido do dev e volta a página ao original', async ({ context, sw, page, toggle, server }) => {
+  await pairedOnCsp({ context, sw, page, toggle, server })
+  const id = await annotateSave(page, server)
+
+  const pending = callTool(server.mcp, 'propose_variants', { id, variants: VARIANTS.slice(0, 2) })
+  await expect(picker(page)).toBeVisible()
+  // VARI-07: o dev pediu 1 (padrão) e o Claude mandou 2.
+  await expect(picker(page)).toContainText('o dev pediu 1')
+  await picker(page).getByRole('button', { name: 'Misturar…', exact: true }).click()
+  await picker(page).getByLabel('Como misturar?').fill('o azul do A com borda do B')
+  await picker(page).getByRole('button', { name: 'Enviar', exact: true }).click()
+
+  const text = toolText(await pending)
+  expect(text).toMatch(/^misturar/)
+  expect(text).toContain('o azul do A com borda do B')
+  await expect.poll(() => saveBg(page)).toBe(ORIGINAL_BG)
+  await expect(items(page).first().locator('.pxa-item-variants-line')).toHaveText('Variantes: 1 rodada · última: misturar')
+})

@@ -11,3 +11,9 @@ export function hostOf(origin: string): string {
 }
 
 export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+
+/** `v` limitado a [min, max]. */
+export const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(v, max))
+
+/** Letra da variante na posição `i` (0 = A). */
+export const variantLetter = (i: number): string => 'ABCD'[i] ?? String(i + 1)

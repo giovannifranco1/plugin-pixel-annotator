@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
 import { createPanel, type PanelActions } from '@/entrypoints/annotator.content/ui/panel'
+import { createPreviewSheet } from '@/entrypoints/annotator.content/preview-sheet'
 import { createStore, type AnnotationStore } from '@/lib/store'
 import { draft } from './fixtures/annotations'
 
 let ui: UiHost
 let store: AnnotationStore
 let panel: ReturnType<typeof createPanel>
-let actions: { [K in keyof PanelActions]: ReturnType<typeof vi.fn<PanelActions[K]>> }
+/** Só as ações obrigatórias; a Prévia (opcional) entra nos testes dela. */
+type BaseActions = Omit<PanelActions, 'preview' | 'onRemovePreview'>
+let actions: { [K in keyof BaseActions]: ReturnType<typeof vi.fn<BaseActions[K]>> }
 
 beforeEach(() => {
   ui = createHost()
@@ -393,5 +396,95 @@ describe('panel', () => {
     item.click()
     expect(actions.onOptions).toHaveBeenCalledTimes(1)
     expect($('.pxa-menu')!.hidden).toBe(true)
+  })
+
+  describe('variantes e Prévia', () => {
+    const variants = [
+      { label: 'Vermelho', why: 'contraste', css: '#a { color: red }' },
+      { label: 'Azul <b>', why: 'marca <i>x</i>', css: '#a { color: blue }' },
+    ]
+    /** Painel ligado a uma folha de Prévia real (num document falso); Remover prévia = `clear`, como no controller. */
+    function withPreview() {
+      panel.hide()
+      ui.layer.replaceChildren()
+      const sheet = createPreviewSheet({ adoptedStyleSheets: [] } as unknown as Document)
+      const onRemovePreview = vi.fn(() => sheet.clear())
+      createPanel(ui, store, { ...actions, preview: sheet, onRemovePreview }).show()
+      return { sheet, onRemovePreview }
+    }
+
+    /** Abre o <details> como o clique no summary: `open` + evento `toggle`. */
+    function openDetails(details: HTMLDetailsElement) {
+      details.open = true
+      details.dispatchEvent(new Event('toggle'))
+    }
+
+    test('HIST-02 o detalhe das rodadas só é montado ao abrir o <details>, uma vez', () => {
+      const a = store.add(draft())
+      store.addRound(a.id, { requested: 2, variants, outcome: { kind: 'nenhuma' } })
+      const details = $<HTMLDetailsElement>('.pxa-item-variants details')!
+      expect(details.querySelector('ol')).toBeNull()
+      openDetails(details)
+      expect(details.querySelectorAll('li.pxa-round')).toHaveLength(1)
+      details.open = false
+      details.dispatchEvent(new Event('toggle'))
+      openDetails(details)
+      expect(details.querySelectorAll('ol')).toHaveLength(1)
+    })
+
+    test('HIST-02 item mostra quantas rodadas e a escolhida da última; o detalhe das rodadas fica num <details> em texto', () => {
+      const a = store.add(draft())
+      expect($('.pxa-item-variants')).toBeNull()
+      store.addRound(a.id, { requested: 2, variants, outcome: { kind: 'nenhuma' } })
+      expect($('.pxa-item-variants-line')!.textContent).toBe('Variantes: 1 rodada · última: nenhuma serviu')
+      store.addRound(a.id, { requested: 2, variants, outcome: { kind: 'escolhida', index: 1 } })
+      expect($('.pxa-item-variants-line')!.textContent).toBe('Variantes: 2 rodadas · última: escolhida B "Azul <b>"')
+      const details = $<HTMLDetailsElement>('.pxa-item-variants details')!
+      expect(details.open).toBe(false)
+      openDetails(details)
+      const rounds = details.querySelectorAll('li.pxa-round')
+      expect(rounds).toHaveLength(2)
+      expect(rounds[1]!.textContent).toContain('Rodada 2')
+      expect(rounds[1]!.textContent).toContain('B — Azul <b> (escolhida): marca <i>x</i>')
+      expect(details.querySelector('b, i')).toBeNull() // SEGC-04: rótulo e porquê só como texto
+    })
+
+    test('HIST-02 Misturar… aparece com o texto do dev', () => {
+      const a = store.add(draft())
+      store.addRound(a.id, { requested: 2, variants, outcome: { kind: 'misturar', text: 'cor do B com o peso do A' } })
+      expect($('.pxa-item-variants-line')!.textContent).toBe('Variantes: 1 rodada · última: misturar')
+      const details = $<HTMLDetailsElement>('.pxa-item-variants details')!
+      openDetails(details)
+      expect(details.textContent).toContain('"cor do B com o peso do A"')
+    })
+
+    test('PREV-05 selo Prévia + Remover prévia no item quando a Prévia mantida é da anotação', () => {
+      const { sheet, onRemovePreview } = withPreview()
+      const a = store.add(draft())
+      store.add(draft())
+      sheet.show('#a { color: blue }')
+      expect($('.pxa-preview-badge')).toBeNull()
+      sheet.keep({ label: 'Azul', annotationId: a.id })
+      const item = $(`li[data-id="${a.id}"]`)!
+      expect(item.querySelector('.pxa-preview-badge')!.textContent).toBe('Prévia')
+      expect(item.textContent).toContain('Azul')
+      expect($$('.pxa-preview-badge')).toHaveLength(1)
+      expect($('.pxa-preview-bar')).toBeNull()
+      button('Remover prévia').click()
+      expect(onRemovePreview).toHaveBeenCalledTimes(1)
+      expect($('.pxa-preview-badge')).toBeNull()
+    })
+
+    test('PREV-05 Prévia por seletor: selo e Remover prévia no cabeçalho', () => {
+      const { sheet, onRemovePreview } = withPreview()
+      sheet.show('button.pay { color: red }')
+      sheet.keep({ label: 'Prévia', selector: 'button.pay' })
+      const bar = $('.pxa-preview-bar')!
+      expect(bar.querySelector('.pxa-preview-badge')!.textContent).toBe('Prévia')
+      expect(bar.textContent).toContain('button.pay')
+      bar.querySelector<HTMLButtonElement>('button')!.click()
+      expect(onRemovePreview).toHaveBeenCalledTimes(1)
+      expect($('.pxa-preview-bar')).toBeNull()
+    })
   })
 })

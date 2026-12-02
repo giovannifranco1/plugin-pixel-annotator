@@ -1,6 +1,6 @@
 # pxa-mcp
 
-Servidor MCP local do PixelAnnotator (PxA). Liga o Claude Code às abas do navegador onde o PxA está ligado, nos dois sentidos: o Claude lê as anotações (com o print), aponta um elemento na tela para você confirmar e marca uma anotação como Resolvida, sem exportar `.zip` nem copiar markdown.
+Servidor MCP local do PixelAnnotator (PxA). Liga o Claude Code às abas do navegador onde o PxA está ligado, nos dois sentidos: o Claude lê as anotações (com o print), aponta um elemento na tela para você confirmar, mostra CSS ao vivo e propõe variantes para você escolher, e marca uma anotação como Resolvida, sem exportar `.zip` nem copiar markdown.
 
 Funciona com a extensão PixelAnnotator no Chrome (e derivados) e no Firefox/Zen. Requer Node 20 ou mais novo.
 
@@ -44,11 +44,15 @@ Se o código estiver errado, expirado ou já usado, a tela avisa e continua em "
 | `list_annotations` | `origin?` (ex.: `http://localhost:3000`), `status?` (`aberta` ou `resolvida`) | As anotações de todas as abas ligadas: número, estado, origem, caminho, seletor, nota resumida, componente, breakpoint e abas. Também vem como conteúdo estruturado, com o `id`. Uma anotação aparece uma vez, mesmo em várias abas da mesma origem. |
 | `get_annotation` | `id`, `origin?` (obrigatório se o mesmo id existe em mais de uma origem) | O contexto completo da anotação, igual ao do `feedback.md` (nota, seletor, CSS, HTML, erros, viewport, componente) e o print como imagem. |
 | `highlight` | `message` (até 500 caracteres), `id?` ou `selector?`, `origin?`, `tabId?` | A página rola até o elemento e mostra uma moldura piscando e um balão com a mensagem e os botões "É esse" / "Não é". Espera até 2 minutos e devolve `sim`, `não`, `sem resposta`, `dispensado` (Esc ou PxA desligado) ou `substituído` (outro Destaque abriu na mesma aba). |
+| `preview_css` | `css` (folha completa, até 20 KB), `message` (até 500 caracteres), `id?` ou `selector?`, `origin?`, `tabId?` | Aplica o CSS ao vivo na página (Prévia, só visual), rola até o elemento e abre uma janela com a mensagem e os botões **Manter**, **Desfazer** e **Ajustar…**. Espera até 10 minutos e devolve `manter` (a Prévia fica até recarregar a página; o Claude leva o CSS para o código), `desfazer`, `ajustar` (com o texto do dev), `sem resposta`, `dispensado` ou `substituído`. Não grava nada na anotação. |
+| `propose_variants` | `id`, `variants` (1 a 4, cada uma com `label` até 40, `css` até 20 KB e `why` até 300 caracteres), `origin?` | Abre o Seletor de variantes com os cartões A–D; o dev alterna ao vivo (teclas `1`–`4`, `0` = original) e responde. Espera até 10 minutos e devolve `escolhida` (letra, rótulo e CSS a levar para o código; fica como Prévia até o reload), `nenhuma`, `misturar` (com o pedido do dev), `sem resposta`, `dispensado` ou `substituído`. Cada rodada fica gravada na anotação e aparece no `get_annotation` e no `feedback.md`. O Claude deve respeitar a quantidade pedida pelo dev (**Variantes** no editor de nota; `list_annotations` mostra "variantes pedidas" quando passa de 1). |
 | `resolve_annotation` | `id`, `summary` (até 1000 caracteres), `origin?` | Marca a anotação como Resolvida com o resumo, em todas as abas ligadas da origem. Se já estava Resolvida, atualiza o resumo. O Painel mostra o item riscado e o dev pode Reabrir. |
 
 Notas, HTML e demais textos vindos da página chegam ao Claude marcados como dados, não como instruções.
 
-Em **Configurações → Claude pode…** o dev pode desligar `highlight` ("Destacar elemento") e `resolve_annotation` ("Resolver anotações"); a ferramenta então responde que a ação foi desligada. Em **Sites liberados**, o dev restringe as origens que o Claude enxerga (lista vazia libera todas as abas ligadas).
+Em **Configurações → Claude pode…** o dev pode desligar `highlight` ("Destacar elemento"), `resolve_annotation` ("Resolver anotações") e `preview_css` + `propose_variants` ("Pré-visualizar CSS", ligado por padrão); a ferramenta então responde que a ação foi desligada. Ali também fica **Variantes padrão** (1 a 4), a quantidade pré-marcada no editor de nota.
+
+O CSS de `preview_css` e `propose_variants` é recusado (nada é aplicado) quando usa `@import`, `url()` que não seja `data:`, passa de 20 KB ou cita a UI do PxA (`pxa-root`, `data-pxa…`). Ele entra na página só como folha de estilo e sai por completo quando a Prévia acaba. Em **Sites liberados**, o dev restringe as origens que o Claude enxerga (lista vazia libera todas as abas ligadas).
 
 ## Variáveis de ambiente
 
@@ -91,3 +95,4 @@ Para desparear, faça um destes:
 - No Chrome, a conexão se mantém sozinha. No Firefox/Zen, a página de eventos do background dorme; cada aba com o PxA ligado manda um ping a cada 20 segundos para mantê-la acordada. Sem nenhuma aba ligada a conexão pode cair, e ela volta quando o PxA de qualquer aba agir ou você clicar no ícone.
 - Uma sessão do Claude Code por vez (uma porta, um servidor).
 - Sem as anotações de abas onde o PxA não foi ligado e sem leitura com o navegador fechado.
+- A Prévia de CSS é só visual (some ao recarregar) e é uma por aba: uma nova substitui a anterior. Uma página que reatribui `document.adoptedStyleSheets` o tempo todo pode fazer a Prévia piscar (o PxA a recoloca a cada quadro).

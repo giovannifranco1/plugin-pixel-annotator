@@ -2,8 +2,11 @@ import type { UiHost } from './host'
 import { el } from './dom'
 import { CATEGORY_PIXEL_ICON, CHEVRON_DOWN, CHEVRON_UP, circleCheck, MENU, pixelIcon, RESOLVED_CHECK } from './icons'
 import type { AnnotationStore } from '@/lib/store'
-import { hostOf, plural } from '@/lib/format'
+import { hostOf, plural, variantLetter } from '@/lib/format'
 import { locate } from '@/lib/resolve'
+import { formatDateTime, outcomeText, roundSummary } from '@/lib/markdown'
+import type { VariantRound } from '@/lib/types'
+import type { KeptPreview, PreviewSheet } from '../preview-sheet'
 
 export interface PanelActions {
   onFocus(id: string): void
@@ -18,6 +21,10 @@ export interface PanelActions {
   onChangelog(): void // NOVI-01
   onReopen(id: string): void // RESO-03
   onOptions(): void // CONF-01 / JANE-01
+  /** Prévia mantida na aba (PREV-05): o Painel lê a cada redesenho e redesenha quando ela muda. */
+  preview?: Pick<PreviewSheet, 'kept' | 'onChange'>
+  /** Remover prévia (PREV-05): quem chama tira a folha; o `onChange` da Prévia redesenha. */
+  onRemovePreview?(): void
 }
 
 /** Ferramenta liga/desliga que outra feature põe no menu de ações (Raio-X: Detector e Lupa). */
@@ -62,7 +69,9 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
   // Ponto de inserção no cabeçalho para outras features (mascote): o painel não conhece o conteúdo.
   const headStart = el('span', { className: 'pxa-head-slot' })
   const header = el('header', {}, headStart, title, menuBtn, collapse)
-  const panel = el('aside', { className: 'pxa-panel' }, header, menu, list, footer)
+  // Faixa do cabeçalho com a Prévia mantida por seletor (PREV-05); vazia some.
+  const previewSlot = el('div', { className: 'pxa-preview-slot' })
+  const panel = el('aside', { className: 'pxa-panel' }, header, previewSlot, menu, list, footer)
   panel.setAttribute('aria-label', 'Anotações do PxA')
   panel.style.display = 'none'
   ui.layer.append(panel)
@@ -229,7 +238,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
 
   type Item = ReturnType<AnnotationStore['list']>[number]
 
-  function item(a: Item) {
+  function item(a: Item, kept: KeptPreview | null) {
     const note = a.note.length > NOTE_PREVIEW ? `${a.note.slice(0, NOTE_PREVIEW)}…` : a.note
     const main = el(
       'button',
@@ -252,9 +261,52 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     )
     // Editar, Desenhar e Excluir num ⋮ por anotação (pedido do dev: ícones soltos poluíam a linha).
     const actionsBtn = kebab('pxa-icon pxa-item-menu', `Ações da anotação ${a.number}`, () => itemMenu(a))
-    const li = el('li', { className: a.resolution ? 'pxa-item pxa-item--resolved' : 'pxa-item' }, main, actionsBtn)
+    const below = [
+      ...(kept?.annotationId === a.id ? [previewRow(kept.label, 'pxa-item-preview')] : []),
+      ...(a.variantRounds?.length ? [variantsBlock(a.variantRounds)] : []),
+    ]
+    const li = el('li', { className: a.resolution ? 'pxa-item pxa-item--resolved' : 'pxa-item' }, main, actionsBtn, ...below)
     li.dataset.id = a.id
     return li
+  }
+
+  /** Selo **Prévia** com `what` (rótulo ou seletor) e o botão Remover prévia (PREV-05). */
+  function previewRow(what: string, className: string) {
+    const remove = el('button', { type: 'button', textContent: 'Remover prévia', title: 'Tirar o CSS do Claude da página', onclick: () => actions.onRemovePreview?.() })
+    return el(
+      'div',
+      { className },
+      el('span', { className: 'pxa-preview-badge', textContent: 'Prévia' }),
+      el('span', { className: 'pxa-preview-what', textContent: what, title: what }),
+      remove,
+    )
+  }
+
+  /** Resumo das rodadas de variantes + detalhe ao expandir (HIST-02). Tudo como texto (SEGC-04). */
+  function variantsBlock(rounds: readonly VariantRound[]) {
+    const line = `Variantes: ${plural(rounds.length, 'rodada', 'rodadas')} · última: ${roundSummary(rounds.at(-1)!)}`
+    // O detalhe só é montado na primeira vez que o dev abre o <details>: o Painel redesenha a cada mudança do store.
+    const details = el('details', {}, el('summary', { textContent: 'Ver rodadas' }))
+    details.addEventListener('toggle', () => {
+      if (details.open && details.childElementCount === 1) details.append(roundList(rounds))
+    })
+    return el('div', { className: 'pxa-item-variants' }, el('span', { className: 'pxa-item-variants-line', textContent: line }), details)
+  }
+
+  function roundList(rounds: readonly VariantRound[]) {
+    const items = rounds.map((r, n) => {
+      const chosen = r.outcome.kind === 'escolhida' ? r.outcome.index : -1
+      return el(
+        'li',
+        { className: 'pxa-round' },
+        el('span', { className: 'pxa-round-head', textContent: `Rodada ${n + 1} · ${formatDateTime(new Date(r.at))} · ${outcomeText(r.outcome)}` }),
+        ...(r.outcome.kind === 'misturar' ? [el('q', { className: 'pxa-round-mix', textContent: `"${r.outcome.text}"` })] : []),
+        el('ul', {}, ...r.variants.map((v, i) =>
+          el('li', { className: i === chosen ? 'pxa-round-chosen' : '', textContent: `${variantLetter(i)} — ${v.label}${i === chosen ? ' (escolhida)' : ''}: ${v.why}` }),
+        )),
+      )
+    })
+    return el('ol', {}, ...items)
   }
 
   /** Selo de erros (ERRO-04), origem importada (IMPO-03) e elemento ausente (IMPO-05). */
@@ -290,18 +342,21 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     if (!visible) return // oculto: show() renderiza ao voltar
     title.textContent = `PxA · Anotações (${items.length})`
     if (items.length === 0) confirming = false
+    const kept = actions.preview?.kept() ?? null
     list.replaceChildren(
       ...(items.length === 0
         ? [el('p', { className: 'pxa-empty', textContent: 'Clique em um elemento da página para anotar. Clique no ícone do PxA para sair.' })]
-        : items.map(item)),
+        : items.map((a) => item(a, kept))),
     )
     renderFooter(items.length)
+    previewSlot.replaceChildren(...(kept && kept.annotationId === undefined ? [previewRow(kept.selector ?? '', 'pxa-preview-bar')] : []))
     // Lista redesenhada com o menu de uma anotação aberto: o ⋮ dele saiu da página, então fecha.
     if (open && !open.button.isConnected) closeMenu()
     else renderMenu()
   }
 
   store.subscribe(render)
+  actions.preview?.onChange(render)
   return {
     mount: { header, headStart },
     show() {

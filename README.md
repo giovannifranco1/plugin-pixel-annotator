@@ -141,6 +141,11 @@ O **Raio-X** são as duas primeiras opções do menu de ações (⋮, no cabeça
 
 Além do `.zip` e do markdown, o PxA pode se ligar direto ao Claude Code por um servidor MCP local: o Claude lista e lê suas anotações (com o print), aponta um elemento na sua tela para você confirmar e marca anotações como Resolvidas. O pareamento é feito uma vez, em Configurações → Conexão MCP. Instalação, ferramentas e segurança estão em [`packages/pxa-mcp/README.md`](packages/pxa-mcp/README.md).
 
+- **Prévia de CSS (`preview_css`):** o Claude aplica CSS ao vivo na sua página antes de mexer no código; você responde **Manter**, **Desfazer** ou **Ajustar…** (com um texto).
+- **Variantes (`propose_variants`):** o Claude propõe de 1 a 4 versões (A–D) para uma anotação. Alterne com as teclas `1`–`4` (`0` = original) e clique em **Escolher**, **Nenhuma** ou **Misturar…** (texto com o que juntar). Quantas variantes você quer fica no editor de nota (**Variantes 1–4**, padrão em Configurações → Claude pode…).
+- A Prévia é só visual: fica na página até recarregar ou até **Remover prévia** no Painel, que mostra o selo **Prévia** enquanto ela existir. As rodadas de variantes ficam na anotação e saem no `feedback.md` e no `pxa.json`.
+- O CSS entra como folha de estilo construída (funciona em páginas com CSP de `style-src`), sem `@import` nem `url()` externo. Desligue tudo em Configurações → Claude pode… → **Pré-visualizar CSS**.
+
 ## Em equipe
 
 - **Apresentar:** o item do menu de ações (⋮) passa pelas anotações uma a uma, como slides, numa call de revisão. A página escurece em volta do elemento e um cartão mostra a nota. Use → ou Espaço para avançar, ← para voltar, Home/End para ir à primeira/última e Esc para sair. Anotações de outra rota aparecem com o print e a rota; se a largura da tela for de outra categoria, o cartão avisa (*anotada em 📱 390px, você está em 🖥️ 1440px*).

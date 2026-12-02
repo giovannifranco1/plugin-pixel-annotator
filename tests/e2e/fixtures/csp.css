@@ -1,0 +1,4 @@
+/* Folha da própria origem: a única forma de estilo que o CSP `style-src 'self'` desta página aceita. */
+body { margin: 0; padding: 24px; font-family: sans-serif; }
+#save { width: 120px; height: 40px; background-color: rgb(200, 200, 200); color: rgb(0, 0, 0); }
+.page-title { color: rgb(0, 0, 0); }

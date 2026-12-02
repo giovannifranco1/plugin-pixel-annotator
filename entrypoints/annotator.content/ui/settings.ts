@@ -2,7 +2,7 @@ import { createOptionsUi } from '@/entrypoints/options/options-ui'
 import type { PxaMessage } from '@/lib/messages'
 import type { ProfileStorage } from '@/lib/profile-storage'
 import type { MessageListener } from '../bridge-link'
-import { captureKeys, el } from './dom'
+import { captureKeys, el, trapKeys } from './dom'
 import { makeDraggable } from './draggable'
 import type { UiHost } from './host'
 
@@ -13,9 +13,6 @@ export interface SettingsDeps {
   listen: (listener: MessageListener) => () => void
   storage: ProfileStorage
 }
-
-/** Teclas que não saem da janela: digitar na Porta, no Código ou nos Sites não chega à página (JANE-07). */
-const KEY_EVENTS = ['keydown', 'keyup', 'keypress'] as const
 
 /**
  * Janela "Configurações do PxA" (JANE-01..09): a mesma tela da página de opções (`createOptionsUi`)
@@ -36,8 +33,7 @@ export function createSettings(ui: UiHost, deps: SettingsDeps) {
   const box = el('section', { className: 'pxa-window pxa-settings' }, header, body)
   box.setAttribute('aria-label', 'Configurações do PxA')
   box.style.display = 'none'
-  // Bolha: Esc (captureKeys, na captura em window) já agiu; o resto para aqui, longe dos atalhos da página.
-  for (const type of KEY_EVENTS) box.addEventListener(type, (e) => e.stopPropagation())
+  trapKeys(box) // JANE-07: digitar na Porta, no Código ou nos Sites não chega à página
   ui.layer.append(box)
   makeDraggable(box, header) // JANE-02
 

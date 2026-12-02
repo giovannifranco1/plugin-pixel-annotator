@@ -2,6 +2,7 @@ import { isValidPort, MAX_PORT, MIN_PORT, normalizeOrigin } from '@/lib/bridge-p
 import type { BridgeStatus, PairResult, ProbeResult, PxaMessage } from '@/lib/messages'
 import { defaultProfile, ERROR_WINDOWS, type ErrorWindowMs, type Profile, type ThemeId } from '@/lib/profile'
 import type { ProfileStorage } from '@/lib/profile-storage'
+import { isVariantCount, VARIANT_COUNTS } from '@/lib/types'
 import { el } from '../annotator.content/ui/dom'
 import { pixelIcon } from '../annotator.content/ui/icons'
 import { MASCOT, MASCOT_PALETTE } from '../annotator.content/ui/mascot'
@@ -178,7 +179,18 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
   // ── Claude pode… ───────────────────────────────────────────────────────────
   const highlight = checkbox('Destacar elemento', (on) => void save((p) => ({ ...p, claude: { ...p.claude, highlight: on } })))
   const resolve = checkbox('Resolver anotações', (on) => void save((p) => ({ ...p, claude: { ...p.claude, resolve: on } })))
-  const claude = section('Claude pode…', el('div', { className: 'pxa-checks' }, highlight.label, resolve.label))
+  const preview = checkbox('Pré-visualizar CSS', (on) => void save((p) => ({ ...p, claude: { ...p.claude, preview: on } })))
+  // QTDE-02: valor inicial do seletor Variantes no editor de nota.
+  const variantsSelect = el('select', {}, ...VARIANT_COUNTS.map((n) => el('option', { value: String(n) }, String(n))))
+  variantsSelect.addEventListener('change', () => {
+    const n = Number(variantsSelect.value)
+    if (isVariantCount(n)) void save((p) => ({ ...p, claude: { ...p.claude, variants: n } }))
+  })
+  const claude = section(
+    'Claude pode…',
+    el('div', { className: 'pxa-checks' }, highlight.label, resolve.label, preview.label),
+    el('div', { className: 'pxa-row' }, el('label', { className: 'pxa-field' }, 'Variantes padrão', variantsSelect)),
+  )
 
   // ── Sites liberados ────────────────────────────────────────────────────────
   const siteList = el('ul', { className: 'pxa-sites' })
@@ -249,6 +261,8 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
     if (focused !== portInput) portInput.value = String(p.bridgePort)
     highlight.input.checked = p.claude.highlight
     resolve.input.checked = p.claude.resolve
+    preview.input.checked = p.claude.preview
+    variantsSelect.value = String(p.claude.variants)
     shot.input.checked = p.capture.shot
     css.input.checked = p.capture.css
     errors.input.checked = p.capture.errors

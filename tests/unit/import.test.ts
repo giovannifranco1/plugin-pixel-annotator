@@ -15,6 +15,14 @@ describe('import', () => {
     expect(r).toEqual({ ok: false, error: 'Este .zip não tem pxa.json. Só exports feitos a partir desta versão do PxA podem ser importados.' })
   })
 
+  test('HIST-04 Rodadas e quantidade de variantes vêm do zip', () => {
+    const round = { at: '2026-12-02T10:00:00.000Z', requested: 2 as const, variants: [{ label: 'A', why: 'w', css: '.x{color:red}' }], outcome: { kind: 'dispensado' as const } }
+    const manifest = buildManifest([annotation(1, { variantCount: 2, variantRounds: [round] })], meta)
+    const r = readImportZip(zip({ 'pxa.json': strToU8(JSON.stringify(manifest)), 'shots/01.png': png(1) }))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.annotations[0]).toMatchObject({ variantCount: 2, variantRounds: [round] })
+  })
+
   test('IMPO-02 arquivo que não é zip', () => {
     expect(readImportZip(strToU8('isto não é um zip'))).toEqual({ ok: false, error: 'Não consegui ler este .zip.' })
   })

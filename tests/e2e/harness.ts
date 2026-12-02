@@ -106,6 +106,9 @@ export async function exportZip(page: Page) {
   return { name: download.suggestedFilename(), path: zipPath, files, md: strFromU8(files['feedback.md']!) }
 }
 
+/** Folhas construídas no `document` (a Prévia do Claude entra como uma delas, SEGC-02). */
+export const previewSheets = (page: Page) => page.evaluate(() => document.adoptedStyleSheets.length)
+
 /** Largura e altura de um PNG lidas do cabeçalho IHDR. */
 export function pngSize(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)

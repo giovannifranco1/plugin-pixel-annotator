@@ -1,5 +1,5 @@
 import type { UiHost } from './host'
-import { captureKeys, el } from './dom'
+import { captureKeys, el, toggleGroup } from './dom'
 import type { Drawing, DrawTool, Stroke } from '@/lib/types'
 import { blockFor, DRAW_COLORS, rasterStroke } from '@/lib/drawing'
 
@@ -27,18 +27,6 @@ function paintStrokes(ctx: CanvasRenderingContext2D, strokes: readonly Stroke[],
 
 const toPng = (canvas: HTMLCanvasElement) =>
   new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('falha ao gerar o PNG'))), 'image/png'))
-
-/** Botão alternável de um grupo (ferramenta ou cor): só um fica com aria-pressed. */
-function toggleGroup(buttons: Array<[HTMLButtonElement, () => void]>): HTMLElement {
-  for (const [b, pick] of buttons) {
-    b.type = 'button'
-    b.onclick = () => {
-      pick()
-      for (const [other] of buttons) other.setAttribute('aria-pressed', String(other === b))
-    }
-  }
-  return el('div', { className: 'pxa-draw-group' }, ...buttons.map(([b]) => b))
-}
 
 function labeled(b: HTMLButtonElement, label: string, pressed: boolean): HTMLButtonElement {
   b.setAttribute('aria-label', label)

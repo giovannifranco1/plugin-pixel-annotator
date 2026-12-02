@@ -1,8 +1,8 @@
-import type { Annotation } from './types'
+import type { Annotation, VariantRound } from './types'
 import type { StoreSnapshot } from './persist'
 
 export type AnnotationDraft = Omit<Annotation, 'id' | 'number' | 'createdAt' | 'updatedAt'>
-export type AnnotationPatch = Partial<Pick<Annotation, 'note' | 'errors' | 'drawing'>>
+export type AnnotationPatch = Partial<Pick<Annotation, 'note' | 'errors' | 'drawing' | 'variantCount'>>
 type Listener = () => void
 
 /**
@@ -22,12 +22,18 @@ export function createStore(
   const emit = () => listeners.forEach((l) => l())
 
   /**
-   * Troca campos editáveis (nota, erros, Desenho); `undefined` remove o campo opcional.
-   * `errors` vazio vira ausente: o campo só existe com ≥1 erro (ERRO-03).
+   * Troca campos editáveis (nota, erros, Desenho, quantidade de variantes); `undefined` remove o campo
+   * opcional. `errors` vazio vira ausente: o campo só existe com ≥1 erro (ERRO-03).
    */
   function update(id: string, patch: AnnotationPatch): void {
     if (patch.errors?.length === 0) patch = { ...patch, errors: undefined }
-    items = items.map((a) => (a.id === id ? { ...a, ...patch, updatedAt: now().toISOString() } : a))
+    const removed = Object.keys(patch).filter((k) => patch[k as keyof AnnotationPatch] === undefined)
+    items = items.map((a) => {
+      if (a.id !== id) return a
+      const next: Record<string, unknown> = { ...a, ...patch, updatedAt: now().toISOString() }
+      for (const k of removed) delete next[k]
+      return next as unknown as Annotation
+    })
     dirty = true
     emit()
   }
@@ -41,6 +47,16 @@ export function createStore(
     dirty = true
     emit()
     return status
+  }
+
+  /** Grava uma Rodada de variantes (HIST-01). Ação do Claude: não mexe em `updatedAt`, como `resolve`. */
+  function addRound(id: string, round: Omit<VariantRound, 'at'>): boolean {
+    if (!items.some((a) => a.id === id)) return false
+    const stamped: VariantRound = { at: now().toISOString(), ...round }
+    items = items.map((a) => (a.id === id ? { ...a, variantRounds: [...(a.variantRounds ?? []), stamped] } : a))
+    dirty = true
+    emit()
+    return true
   }
 
   /** Volta a anotação para aberta (RESO-03). `false` se não existe ou já está aberta. */
@@ -70,6 +86,7 @@ export function createStore(
     update,
     resolve,
     reopen,
+    addRound,
     updateNote: (id: string, note: string): void => update(id, { note }),
     /**
      * Anotações de um .zip de outro PxA (IMPO-03/06/07): `id` já presente é ignorado, o número é

@@ -1,5 +1,5 @@
 // Protocolo da ponte MCP. Compartilhado com o servidor Node: sem `browser`, DOM ou globais do WXT.
-import type { Annotation } from './types'
+import type { Annotation, RoundOutcome } from './types'
 
 export const BRIDGE_VERSION = 1
 export const DEFAULT_PORT = 7357
@@ -10,16 +10,28 @@ export const MAX_PORT = 65535
 export const BRIDGE_HOST = '127.0.0.1'
 export const KEEPALIVE_MS = 20_000
 export const HIGHLIGHT_TIMEOUT_MS = 120_000
+/** Espera do Seletor de variantes em `preview`/`variants` (PREV-02, VARI-06). */
+export const VARIANTS_TIMEOUT_MS = 600_000
+/** Erro de `preview`/`variants` quando o alvo (anotação ou seletor) não casa com nenhum elemento da aba. */
+export const NOT_FOUND_ELEMENT = 'not-found-element'
 export const CLOSE_REPLACED = 4001
 export const CLOSE_DENIED = 4003
 
-/** Anotação sem Blobs; o print só viaja no `get`. */
-export type BridgeAnnotation = Omit<Annotation, 'shot' | 'drawing'> & { hasShot: boolean; hasDrawing: boolean }
+/**
+ * Anotação sem Blobs (o print só viaja no `get`) e sem as Rodadas: o servidor não as lê; o `get` as
+ * leva no markdown montado na aba (HIST-05). `variantCount` vai (list_annotations, QTDE-03).
+ */
+export type BridgeAnnotation = Omit<Annotation, 'shot' | 'drawing' | 'variantRounds'> & { hasShot: boolean; hasDrawing: boolean }
 
 export type BridgeBrowser = 'chrome' | 'firefox'
 export type DeniedReason = 'token' | 'origin' | 'version'
 /** Resposta do dev ao Destaque (DEST-02/03). */
 export type HighlightAnswer = 'sim' | 'não' | 'sem resposta' | 'dispensado' | 'substituído'
+
+/** Resposta do dev à Prévia (PREV-02); `ajustar` leva o texto do Ajustar…. */
+export type PreviewAnswer = 'manter' | 'desfazer' | { ajustar: string } | 'sem resposta' | 'dispensado' | 'substituído'
+/** Desfecho da Rodada (VARI-03..06): o servidor tira rótulo e CSS da escolhida dos próprios args. */
+export type VariantsAnswer = RoundOutcome
 
 // Conexão sem token
 export type Probe = { t: 'probe' }
@@ -40,7 +52,7 @@ export type TabGone = { t: 'tab-gone'; tabId: number }
 export type Sync = { t: 'sync'; tabs: Omit<TabState, 't'>[] }
 
 // Pedido/resposta correlacionados por `id`
-export type ReqOp = 'get' | 'highlight' | 'resolve' | 'reopen'
+export type ReqOp = 'get' | 'highlight' | 'resolve' | 'reopen' | 'preview' | 'variants'
 export type Req = { t: 'req'; id: string; op: ReqOp; tabId: number; args: unknown }
 export type Res = { t: 'res'; id: string; ok: true; data: unknown } | { t: 'res'; id: string; ok: false; error: string }
 
@@ -67,7 +79,7 @@ export function isValidPort(n: unknown): n is number {
 }
 
 export function toBridgeAnnotation(a: Annotation): BridgeAnnotation {
-  const { shot, drawing, ...rest } = a
+  const { shot, drawing, variantRounds: _rounds, ...rest } = a
   return { ...rest, hasShot: shot !== null, hasDrawing: drawing !== undefined }
 }
 

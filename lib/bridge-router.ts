@@ -125,6 +125,7 @@ export function createBridgeRouter(deps: BridgeRouterDeps): BridgeRouter {
       const { claude } = deps.profile()
       if (req.op === 'highlight' && !claude.highlight) return fail('disabled:highlight')
       if (req.op === 'resolve' && !claude.resolve) return fail('disabled:resolve')
+      if ((req.op === 'preview' || req.op === 'variants') && !claude.preview) return fail('disabled:preview') // SEGC-03
       let reply: BridgeReqResponse | undefined
       try {
         reply = (await deps.tabs.send(req.tabId, { type: 'pxa:bridge-req', op: req.op, args: req.args })) as BridgeReqResponse | undefined
