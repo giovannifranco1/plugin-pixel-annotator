@@ -1,11 +1,10 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import pkg from '../package.json' with { type: 'json' }
 import { DEFAULT_PORT, isValidPort } from '../../../lib/bridge-protocol'
 import { createBridge } from './bridge'
 import { createPairing, createTokenStore } from './pairing'
 import { createRegistry } from './registry'
-import { registerTools } from './tools'
+import { createPxaServer } from './server'
 
 // stdout is the MCP stdio channel: every log goes to stderr.
 const log = (m: string) => process.stderr.write(`[pxa-mcp] ${m}\n`)
@@ -22,14 +21,13 @@ async function main(): Promise<void> {
   const port = portFromEnv(process.env.PXA_PORT)
   const pairing = createPairing(createTokenStore())
   const registry = createRegistry()
-  const bridge = createBridge({ port, pairing, registry, log })
+  // O canal nasce com o McpServer, depois da ponte: o `onSend` só roda após o `start`, já com `channel` pronto.
+  const bridge = createBridge({ port, pairing, registry, log, onSend: (origin, ids) => void channel.notify(origin, ids) })
+  const { server, channel } = createPxaServer({ bridge, registry, pairing, port, version: pkg.version, log })
 
   // Not awaited: the MCP handshake must not wait for the port. A busy port is not fatal (the bridge
   // retries every 5 s); other listen errors are logged and tools report "sem conexão".
   void bridge.start().catch((e: unknown) => log(`não foi possível abrir a porta ${port}: ${String(e)}`))
-
-  const server = new McpServer({ name: 'pxa-mcp', version: pkg.version })
-  registerTools(server, { bridge, registry, pairing, port })
 
   let closing = false
   const shutdown = async () => {

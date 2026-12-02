@@ -24,6 +24,8 @@ export interface BridgeOptions {
   registry: Registry
   retryMs?: number
   log: (m: string) => void
+  /** `send` da extensão autenticada (ENVI-05): vira `notifications/claude/channel`. */
+  onSend?: (origin: unknown, ids: unknown) => void
 }
 
 interface Pending {
@@ -166,6 +168,9 @@ export function createBridge(opts: BridgeOptions) {
           break
         case 'sync':
           registry.replaceAll(m.tabs)
+          break
+        case 'send':
+          opts.onSend?.(m.origin, m.ids)
           break
         case 'ping':
           send(ws, { t: 'pong' })
