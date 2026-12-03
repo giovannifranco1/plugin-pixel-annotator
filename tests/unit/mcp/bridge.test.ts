@@ -304,3 +304,36 @@ describe('bridge', () => {
     expect(onSend).not.toHaveBeenCalled()
   })
 })
+
+describe('trocar de porta (PORTA-01)', () => {
+  it('PORTA-01 moveTo porta livre: passa a ouvir na nova e solta a antiga', async () => {
+    const { port: old, bridge } = await setup()
+    const next = await freePort()
+    await expect(bridge.moveTo(next)).resolves.toEqual({ ok: true })
+    expect(bridge.port()).toBe(next)
+    expect(bridge.status()).toEqual({ state: 'listening' })
+    expect((await fetch(`http://127.0.0.1:${next}/pxa`)).status).toBe(200)
+    await expect(fetch(`http://127.0.0.1:${old}/pxa`)).rejects.toThrow()
+  })
+
+  it('PORTA-01 moveTo porta ocupada: recusa e continua na antiga', async () => {
+    const { port: old, bridge } = await setup()
+    const busy = createHttpServer()
+    servers.push(busy)
+    const next = await freePort()
+    await new Promise<void>((r) => busy.listen(next, '127.0.0.1', r))
+    await expect(bridge.moveTo(next)).resolves.toEqual({ ok: false, reason: 'busy' })
+    expect(bridge.port()).toBe(old)
+    expect(bridge.status()).toEqual({ state: 'listening' })
+    expect((await fetch(`http://127.0.0.1:${old}/pxa`)).status).toBe(200)
+  })
+
+  it('PORTA-01 moveTo a mesma porta não derruba a conexão', async () => {
+    const { port, pairing, bridge } = await setup()
+    await pairAndHello(port, pairing)
+    await vi.waitFor(() => expect(bridge.connected()).toBe(true))
+    await expect(bridge.moveTo(port)).resolves.toEqual({ ok: true })
+    expect(bridge.connected()).toBe(true)
+  })
+})
+
