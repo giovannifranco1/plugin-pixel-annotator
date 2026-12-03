@@ -1,5 +1,5 @@
 import type { AnnotationStore } from '@/lib/store'
-import type { BridgePingResponse, BridgeReqResponse, BridgeSendResponse, BridgeStatus, PxaMessage } from '@/lib/messages'
+import type { BridgePingResponse, BridgeReqResponse, BridgeSendResponse, BridgeStatus, PortLike, PortReq, PortRes, PxaMessage } from '@/lib/messages'
 import { isClaudeState, isRecord, KEEPALIVE_MS, toBridgeAnnotation, type ClaudeState, type PreviewAnswer, type VariantsAnswer } from '@/lib/bridge-protocol'
 import { checkPreviewCss, LABEL_MAX, MESSAGE_MAX, WHY_MAX } from '@/lib/css-guard'
 import { findTarget, type TargetRef } from '@/lib/resolve'
@@ -10,6 +10,8 @@ import { section, type PrintMode } from '@/lib/markdown'
 
 /** LER-03 pede ≤ 1s; 150ms junta rajadas (vários `add` do Raio-X) num envio só. */
 export const STATE_DEBOUNCE_MS = 150
+/** PORT-02: espera antes de reabrir a porta que caiu (service worker reiniciou). */
+export const PORT_RETRY_MS = 1000
 /** Teto do print em base64 no `get` (design, "Tratamento de erros"). */
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 /** Reduções pela metade antes de desistir da imagem. */
@@ -25,6 +27,10 @@ export interface BridgeLinkDeps {
   store: AnnotationStore
   /** `runtime.sendMessage` ao background. */
   send: (msg: PxaMessage) => Promise<unknown>
+  /** PORT-02: abre a porta persistente com o background (`runtime.connect`). Sem o dep, só mensagens avulsas. */
+  connect?: () => PortLike
+  /** A extensão ainda é a deste script? Falso = órfão (extensão recarregada): a porta não reconecta. */
+  alive?: () => boolean
   /** Registra o listener de `runtime.onMessage`; devolve a remoção. */
   listen: (listener: MessageListener) => () => void
   /** Destaque (T13): devolve a resposta do dev. Args inválidos ou alvo ausente lançam na hora (sem abrir nada). */
@@ -32,15 +38,17 @@ export interface BridgeLinkDeps {
   /** Prévia (PREV-01): args já validados e o elemento já achado. */
   onPreview: (target: Element, args: PreviewRequest) => Promise<PreviewAnswer>
   /** Variantes (VARI-01): args já validados e o elemento da anotação já achado. */
-  onVariants: (target: Element, args: VariantsRequest) => Promise<VariantsAnswer>
+  /** `opened`: chame quando o Seletor aparecer de fato (FILA-01: na fila, o scanner mostra "na fila" até lá). */
+  onVariants: (target: Element, args: VariantsRequest, opened: () => void) => Promise<VariantsAnswer>
   /** Status da Ponte: pedido ao ligar e a cada `pxa:bridge-status-changed` (VARV-01, CONX-01). */
   onStatus?: (status: BridgeStatus) => void
   /**
    * Estado do Claude numa anotação, deduzido de um pedido aceito pela aba (SCAN-01/02/04): `get` →
    * `trabalhando`; `resolve` (depois de dar certo) e `highlight`/`preview`/`variants` (quando a UI abre,
    * sem esperar o dev) → `parado`; `status` → o estado informado. Um pedido que falha não avisa.
+   * ENVI-08: `from: 'ui'` = o `parado` veio de uma janela abrindo (o Claude espera o dev, não largou a anotação).
    */
-  onSignal?: (id: string, status: ClaudeStatus) => void
+  onSignal?: (id: string, status: ClaudeStatus, from?: 'ui') => void
   /** Quantidade efetiva de variantes da anotação (VARV-01), vista no estado e no markdown do `get`. Sem o dep, a da anotação ou 1. */
   requested?: (id: string) => VariantCount
   now?: () => number
@@ -66,6 +74,8 @@ export interface ClaudeStatus {
 export interface VariantsRequest {
   id: string
   variants: Variant[]
+  /** Índice da variante que o Claude recomenda (RECO-01), 0 = A. */
+  recommended?: number
 }
 
 export interface BridgeLink {
@@ -151,7 +161,10 @@ function parseVariants(args: unknown): VariantsRequest {
     if (!isVariant(v) || !text(v.label, LABEL_MAX) || !text(v.why, WHY_MAX)) throw new Error('bad-args')
     return { label: v.label, why: v.why, css: v.css }
   })
-  return { id, variants }
+  const recommended = isRecord(args) ? args.recommended : undefined
+  if (recommended === undefined) return { id, variants }
+  if (!Number.isInteger(recommended) || (recommended as number) < 0 || (recommended as number) >= variants.length) throw new Error('bad-args')
+  return { id, variants, recommended: recommended as number }
 }
 
 /**
@@ -169,6 +182,8 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
   let debounce: ReturnType<typeof setTimeout> | undefined
   let ping: ReturnType<typeof setTimeout> | undefined
   let alive = true
+  let port: PortLike | null = null
+  let retry: ReturnType<typeof setTimeout> | undefined
   /** Quantidade que o Claude vê (VARV-01): a regra é de quem injeta `requested`. */
   const requested = (a: Annotation): Annotation => ({ ...a, variantCount: deps.requested?.(a.id) ?? a.variantCount ?? 1 })
 
@@ -216,7 +231,9 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
     usedAt = now()
     scheduleState()
   }
-  const onPageHide = () => void send({ type: 'pxa:bridge-gone' })
+  // VOLT-01: saindo da página com o modo ativo (reload do dev server, navegação): o background religa ao carregar.
+  // Indo para o bfcache (`persisted`) a página pode voltar viva: aí não pede para religar.
+  const onPageHide = (e: PageTransitionEvent) => void send(e.persisted ? { type: 'pxa:bridge-gone' } : { type: 'pxa:bridge-gone', unloading: true })
   const onPageShow = (e: PageTransitionEvent) => {
     if (e.persisted) sendState() // volta do bfcache com o modo ativo
   }
@@ -272,17 +289,23 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
     return opened(deps.onPreview(target, req), accepted)
   }
 
-  function variants(args: unknown, accepted: () => void): Promise<BridgeReqResponse> {
+  async function variants(args: unknown, accepted: () => void): Promise<BridgeReqResponse> {
     const req = parseVariants(args)
     for (const v of req.variants) assertCss(v.css)
     const target = targetOf({ id: req.id })
-    return opened(deps.onVariants(target, req), accepted)
+    // REGE-02: Regerar devolve a vez ao Claude, que vai propor outra rodada: o scanner volta a varrer.
+    const outcome = await deps.onVariants(target, req, accepted)
+    if (outcome.kind === 'regerar') deps.onSignal?.(req.id, { state: 'trabalhando' })
+    return { ok: true, data: outcome }
   }
 
   async function handle(op: string, args: unknown): Promise<BridgeReqResponse> {
     const accepted = () => {
       const id = idOf(args)
-      if (id !== null && store.get(id)) deps.onSignal?.(id, { state: op === 'get' ? 'trabalhando' : 'parado' })
+      if (id === null || !store.get(id)) return
+      if (op === 'get') deps.onSignal?.(id, { state: 'trabalhando' })
+      else if (op === 'resolve') deps.onSignal?.(id, { state: 'parado' })
+      else deps.onSignal?.(id, { state: 'parado' }, 'ui') // ENVI-08: janela aberta, o Claude espera o dev
     }
     switch (op) {
       case 'get': {
@@ -339,6 +362,53 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
     return true
   }
 
+  const extensionAlive = () => {
+    try {
+      return deps.alive?.() ?? true
+    } catch {
+      return false
+    }
+  }
+
+  /** PORT-02: pedidos do Claude chegam pela porta com id; a resposta volta com o mesmo id. */
+  function connectPort() {
+    retry = undefined
+    if (!alive || !deps.connect) return
+    let p: PortLike
+    try {
+      p = deps.connect()
+    } catch {
+      return scheduleRetry() // contexto invalidado ou background reiniciando
+    }
+    port = p
+    p.onMessage.addListener((msg) => {
+      const m = msg as Partial<PortReq> | null
+      if (m?.t !== 'req' || typeof m.id !== 'string' || typeof m.op !== 'string') return
+      const id = m.id
+      void handle(m.op, m.args)
+        .catch((e: unknown): BridgeReqResponse => ({ ok: false, error: e instanceof Error ? e.message : String(e) }))
+        .then((res) => {
+          try {
+            p.postMessage({ t: 'res', id, res } satisfies PortRes)
+          } catch { /* a porta caiu no meio: o background já respondeu not-linked */ }
+        })
+    })
+    p.onDisconnect.addListener(() => {
+      if (port !== p) return
+      port = null
+      scheduleRetry()
+    })
+  }
+
+  /** Service worker reiniciou: reabre a porta e reenvia o estado (o background esqueceu a aba). Órfão não volta. */
+  function scheduleRetry() {
+    if (!alive || retry !== undefined || !extensionAlive()) return
+    retry = setTimeout(() => {
+      connectPort()
+      if (port) sendState()
+    }, PORT_RETRY_MS)
+  }
+
   const opts = { capture: true, passive: true }
   window.addEventListener('pointerdown', touch, opts)
   window.addEventListener('focus', touch, opts)
@@ -346,6 +416,7 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
   window.addEventListener('pageshow', onPageShow)
   const unlisten = deps.listen(onMessage)
   const unsubscribe = store.subscribe(scheduleState)
+  connectPort()
   sendState()
   schedulePing()
   void send({ type: 'pxa:bridge-status' }).then((s) => {
@@ -367,6 +438,12 @@ export function createBridgeLink(deps: BridgeLinkDeps): BridgeLink {
       alive = false
       clearTimeout(debounce)
       clearTimeout(ping)
+      clearTimeout(retry)
+      const p = port
+      port = null
+      try {
+        p?.disconnect()
+      } catch { /* já caiu */ }
       unsubscribe()
       unlisten()
       window.removeEventListener('pointerdown', touch, opts)

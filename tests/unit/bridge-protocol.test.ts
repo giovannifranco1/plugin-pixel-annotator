@@ -65,7 +65,7 @@ describe('bridge-protocol', () => {
     const variantAnswers: VariantsAnswer[] = [
       { kind: 'escolhida', index: 1 },
       { kind: 'nenhuma' },
-      { kind: 'misturar', text: 'cor do A' },
+      { kind: 'regerar' },
       { kind: 'sem resposta' },
       { kind: 'dispensado' },
       { kind: 'substituído' },

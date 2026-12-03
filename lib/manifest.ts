@@ -69,7 +69,7 @@ function dropInvalidResolution(a: Record<string, unknown>): Record<string, unkno
   return rest
 }
 
-const FINAL_KINDS: ReadonlySet<unknown> = new Set(['nenhuma', 'sem resposta', 'dispensado', 'substituído'])
+const FINAL_KINDS: ReadonlySet<unknown> = new Set(['nenhuma', 'regerar', 'sem resposta', 'dispensado', 'substituído'])
 
 function isVariantRound(v: unknown): v is VariantRound {
   if (!isObj(v) || !isStr(v.at) || !isVariantCount(v.requested)) return false
@@ -78,18 +78,26 @@ function isVariantRound(v: unknown): v is VariantRound {
   if (!variants.every(isVariant)) return false
   if (!isObj(outcome)) return false
   if (outcome.kind === 'escolhida') return Number.isInteger(outcome.index) && (outcome.index as number) >= 0 && (outcome.index as number) < variants.length
-  if (outcome.kind === 'misturar') return isStr(outcome.text)
   return FINAL_KINDS.has(outcome.kind)
 }
 
-/** `variantCount`/`variantRounds` são opcionais (HIST-04, QTDE-04): o inválido some, a anotação fica. */
+/** AJUS-02: ajuste válido = nota e data em texto; `after` opcional. */
+function isFollowUp(f: unknown): boolean {
+  if (!isObj(f)) return false
+  return isStr(f.note) && isStr(f.at) && (f.after === undefined || isStr(f.after)) && (f.sentAt === undefined || isStr(f.sentAt))
+}
+
+/** `variantCount`/`variantRounds`/`followUps`/`sentAt` são opcionais (HIST-04, QTDE-04, AJUS-02/07): o inválido some, a anotação fica. */
 function dropInvalidVariants(a: Record<string, unknown>): Record<string, unknown> {
-  const { variantCount, variantRounds, ...rest } = a
+  const { variantCount, variantRounds, followUps, sentAt, ...rest } = a
   const rounds = Array.isArray(variantRounds) ? variantRounds.filter(isVariantRound) : []
+  const asks = Array.isArray(followUps) ? followUps.filter(isFollowUp) : []
   return {
     ...rest,
     ...(isVariantCount(variantCount) ? { variantCount } : {}),
     ...(rounds.length ? { variantRounds: rounds } : {}),
+    ...(asks.length ? { followUps: asks } : {}),
+    ...(isStr(sentAt) ? { sentAt } : {}),
   }
 }
 

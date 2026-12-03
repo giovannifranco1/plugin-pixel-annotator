@@ -81,7 +81,7 @@ describe('persistência (PERS-01)', () => {
     expect(batches.at(-1)).toMatchObject({ put: [], del: [], meta: { dirty: false } })
     store.clear()
     await settle()
-    expect(batches.at(-1)).toMatchObject({ put: [], del: [b.id], meta: { nextNumber: 3, dirty: false } })
+    expect(batches.at(-1)).toMatchObject({ put: [], del: [b.id], meta: { nextNumber: 1, dirty: false } }) // NUMB-01: limpar zera a numeração (gravado: vale depois do reload)
   })
 
   test('store que nasce do que foi salvo: ordem por número, contador continua e nada é regravado', async () => {

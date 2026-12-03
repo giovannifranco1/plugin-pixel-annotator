@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { createBridgeLink, STATE_DEBOUNCE_MS, type BridgeLink, type BridgeLinkDeps, type MessageListener } from '@/entrypoints/annotator.content/bridge-link'
+import { createBridgeLink, PORT_RETRY_MS, STATE_DEBOUNCE_MS, type BridgeLink, type BridgeLinkDeps, type MessageListener } from '@/entrypoints/annotator.content/bridge-link'
+import { portPair, type FakePort } from './fixtures/ports'
 import { createStore } from '@/lib/store'
 import { KEEPALIVE_MS, NOT_FOUND_ELEMENT } from '@/lib/bridge-protocol'
 import { LABEL_MAX, MESSAGE_MAX, WHY_MAX } from '@/lib/css-guard'
+import type { VariantsAnswer } from '@/lib/bridge-protocol'
 import type { BridgeReqResponse, PxaMessage } from '@/lib/messages'
 import { draft } from './fixtures/annotations'
 
@@ -113,11 +115,15 @@ describe('bridge-link', () => {
     expect(sent).toHaveLength(1)
   })
 
-  test('LER-04 pagehide manda bridge-gone', () => {
+  test('LER-04/VOLT-01 pagehide manda bridge-gone com unloading (religar ao carregar); indo para o bfcache, sem', () => {
     setup()
     sent = []
-    window.dispatchEvent(new Event('pagehide'))
-    expect(sent.map((m) => m.type)).toEqual(['pxa:bridge-gone'])
+    const hide = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted })) // happy-dom ignora o init
+    hide(false)
+    expect(sent).toEqual([{ type: 'pxa:bridge-gone', unloading: true }])
+    sent = []
+    hide(true)
+    expect(sent).toEqual([{ type: 'pxa:bridge-gone' }])
   })
 
   test('LER-06 ping com resend reenvia o estado; pageshow persisted reenvia o estado', async () => {
@@ -319,7 +325,24 @@ describe('bridge-link', () => {
     setup({ store, onVariants })
     const v = (label: string, extra = {}) => ({ label, why: `porque ${label}`, css: `#alvo { color: ${label} }`, ...extra })
     expect(await request('variants', { id: a.id, variants: [v('red', { html: '<b>' }), v('blue')] })).toEqual({ ok: true, data: answer })
-    expect(onVariants).toHaveBeenCalledWith(document.getElementById('alvo'), { id: a.id, variants: [v('red'), v('blue')] })
+    expect(onVariants).toHaveBeenCalledWith(document.getElementById('alvo'), { id: a.id, variants: [v('red'), v('blue')] }, expect.any(Function))
+  })
+
+  test('RECO-01 variants: recommended válido chega ao Seletor; fora da lista ou não inteiro → bad-args', async () => {
+    document.body.innerHTML = '<p id="alvo"></p>'
+    const store = createStore()
+    const a = store.add(draft({ selector: '#alvo', pathname: location.pathname }))
+    const onVariants = vi.fn(async () => ({ kind: 'nenhuma' as const }))
+    setup({ store, onVariants })
+    const two = [{ label: 'A', why: 'a', css: 'p{}' }, { label: 'B', why: 'b', css: 'p{}' }]
+    for (const recommended of [2, -1, 0.5, '1', null]) {
+      expect(await request('variants', { id: a.id, variants: two, recommended })).toEqual({ ok: false, error: 'bad-args' })
+    }
+    expect(onVariants).not.toHaveBeenCalled()
+    await request('variants', { id: a.id, variants: two, recommended: 1 })
+    expect(onVariants).toHaveBeenLastCalledWith(expect.anything(), { id: a.id, variants: two, recommended: 1 }, expect.any(Function))
+    await request('variants', { id: a.id, variants: two })
+    expect(onVariants).toHaveBeenLastCalledWith(expect.anything(), { id: a.id, variants: two }, expect.any(Function))
   })
 
   test('VARI-06 variants: id desconhecido → not-found; elemento ausente → not-found-element; formato ruim → bad-args', async () => {
@@ -389,7 +412,7 @@ describe('bridge-link', () => {
     await request('highlight', { id: a.id, message: 'é esse?' })
     await request('preview', { css: '.x{color:red}', message: 'm', selector: '.x' })
     await request('resolve', { id: a.id, summary: 'feito' })
-    expect(onSignal.mock.calls).toEqual([[a.id, { state: 'trabalhando' }], [a.id, { state: 'parado' }], [a.id, { state: 'parado' }]])
+    expect(onSignal.mock.calls).toEqual([[a.id, { state: 'trabalhando' }], [a.id, { state: 'parado' }, 'ui'], [a.id, { state: 'parado' }]])
   })
 
   test('SCAN-02 pedido do Claude que falha não manda sinal (o scanner segue)', async () => {
@@ -411,10 +434,37 @@ describe('bridge-link', () => {
     const store = createStore()
     const a = store.add(draft({ selector: '#alvo', pathname: location.pathname }))
     const onSignal = vi.fn()
-    setup({ store, onSignal, onPreview: () => new Promise(() => {}), onVariants: () => new Promise(() => {}) })
+    setup({ store, onSignal, onPreview: () => new Promise(() => {}), onVariants: (_t, _r, opened) => { opened(); return new Promise(() => {}) } })
     void request('preview', { css: 'p{}', message: 'm', id: a.id })
     void request('variants', { id: a.id, variants: [{ label: 'A', why: 'x', css: 'p{}' }] })
-    await vi.waitFor(() => expect(onSignal.mock.calls).toEqual([[a.id, { state: 'parado' }], [a.id, { state: 'parado' }]]))
+    await vi.waitFor(() => expect(onSignal.mock.calls).toEqual([[a.id, { state: 'parado' }, 'ui'], [a.id, { state: 'parado' }, 'ui']]))
+  })
+
+  test('FILA-01 rodada na fila não manda parado até o Seletor abrir de fato', async () => {
+    document.body.innerHTML = '<button id="alvo">Salvar</button>'
+    const store = createStore()
+    const a = store.add(draft({ selector: '#alvo', pathname: location.pathname }))
+    const onSignal = vi.fn()
+    const noop = () => {}
+    let open = noop
+    setup({ store, onSignal, onVariants: (_t, _r, opened) => { open = opened; return new Promise(() => {}) } })
+    void request('variants', { id: a.id, variants: [{ label: 'A', why: 'x', css: 'p{}' }] })
+    await vi.waitFor(() => expect(open).not.toBe(noop)) // o pedido chegou ao Seletor
+    expect(onSignal).not.toHaveBeenCalled()
+    open()
+    expect(onSignal.mock.calls).toEqual([[a.id, { state: 'parado' }, 'ui']])
+  })
+
+  test('REGE-02 Regerar no Seletor devolve a vez ao Claude: o scanner volta a varrer; escolher não', async () => {
+    document.body.innerHTML = '<button id="alvo">Salvar</button>'
+    const store = createStore()
+    const a = store.add(draft({ selector: '#alvo', pathname: location.pathname }))
+    const onSignal = vi.fn()
+    const answers: VariantsAnswer[] = [{ kind: 'regerar' }, { kind: 'escolhida', index: 0 }]
+    setup({ store, onSignal, onVariants: async (_t, _r, opened) => { opened(); return answers.shift()! } })
+    const args = { id: a.id, variants: [{ label: 'A', why: 'x', css: 'p{}' }] }
+    for (let i = 0; i < 2; i++) await request('variants', args)
+    expect(onSignal.mock.calls.map((c) => c[1].state)).toEqual(['parado', 'trabalhando', 'parado'])
   })
 
   test('VARV-01 estado da ponte e markdown do get levam a quantidade efetiva: a da anotação (legado) ou a das Configurações', async () => {
@@ -495,3 +545,73 @@ describe('bridge-link', () => {
     expect(sent.map((m) => m.type)).toEqual(['pxa:bridge-state', 'pxa:bridge-send'])
   })
 })
+
+describe('bridge-link: porta persistente (PORT-02)', () => {
+  /** `connect` que entrega a ponta da aba e guarda a do background; cada conexão é um par novo. */
+  function withPort(over: Partial<BridgeLinkDeps> = {}) {
+    const bgEnds: FakePort[] = []
+    const connect = vi.fn(() => {
+      const [tab, bg] = portPair()
+      bgEnds.push(bg)
+      return tab
+    })
+    const env = setup({ connect, ...over })
+    const ask = (bg: FakePort, op: string, args: unknown) =>
+      new Promise<unknown>((resolve) => {
+        bg.onMessage.addListener((m: any) => { if (m.t === 'res' && m.id === op) resolve(m.res) })
+        bg.postMessage({ t: 'req', id: op, op, args })
+      })
+    return { ...env, connect, bgEnds, ask }
+  }
+
+  test('liga a porta ao criar e responde pela porta com o mesmo id', async () => {
+    const store = createStore()
+    const a = store.add(draft())
+    const { connect, bgEnds, ask } = withPort({ store })
+    expect(connect).toHaveBeenCalledTimes(1)
+    await expect(ask(bgEnds[0]!, 'bogus', {})).resolves.toEqual({ ok: false, error: 'bad-op' })
+    await expect(ask(bgEnds[0]!, 'resolve', { id: a.id, summary: 'feito' })).resolves.toMatchObject({ ok: true })
+  })
+
+  test('a porta caiu (service worker reiniciou): reconecta depois de PORT_RETRY_MS e reenvia o estado', () => {
+    const { connect, bgEnds } = withPort()
+    sent = []
+    bgEnds[0]!.disconnect()
+    vi.advanceTimersByTime(PORT_RETRY_MS - 1)
+    expect(connect).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1)
+    expect(connect).toHaveBeenCalledTimes(2)
+    expect(ofType('pxa:bridge-state')).toHaveLength(1)
+  })
+
+  test('a porta caiu com a extensão recarregada (runtime sumiu): não tenta reconectar', () => {
+    const { connect, bgEnds } = withPort({ alive: () => false })
+    bgEnds[0]!.disconnect()
+    vi.advanceTimersByTime(PORT_RETRY_MS * 5)
+    expect(connect).toHaveBeenCalledTimes(1)
+  })
+
+  test('connect lançando (contexto invalidado) não derruba a ponte; tenta de novo depois', () => {
+    let fail = true
+    const connect = vi.fn(() => {
+      if (fail) throw new Error('Extension context invalidated.')
+      return portPair()[0]
+    })
+    setup({ connect })
+    expect(connect).toHaveBeenCalledTimes(1)
+    fail = false
+    vi.advanceTimersByTime(PORT_RETRY_MS)
+    expect(connect).toHaveBeenCalledTimes(2)
+  })
+
+  test('destroy fecha a porta e não reconecta', () => {
+    const { link, connect, bgEnds } = withPort()
+    const ended = vi.fn()
+    bgEnds[0]!.onDisconnect.addListener(ended)
+    link.destroy()
+    expect(ended).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(PORT_RETRY_MS * 3)
+    expect(connect).toHaveBeenCalledTimes(1)
+  })
+})
+

@@ -63,6 +63,32 @@ describe('manifest', () => {
     expect(parseManifest(JSON.stringify(m))).toEqual({ ok: true, manifest: m })
   })
 
+  test('AJUS-02 followUps vão no pxa.json e voltam; os inválidos somem sem derrubar a anotação', () => {
+    const asks = [{ note: 'mais largo', at: '2026-12-03T10:00:00.000Z', after: 'centralizei' }]
+    const m = buildManifest([annotation(1, { followUps: asks })], meta)
+    expect(parseManifest(JSON.stringify(m))).toEqual({ ok: true, manifest: m })
+    const bad = JSON.parse(JSON.stringify(m))
+    bad.annotations[0].followUps = [{ note: 1 }, asks[0], 'x']
+    const parsed = parseManifest(JSON.stringify(bad))
+    expect(parsed.ok && parsed.manifest.annotations[0]!.followUps).toEqual(asks)
+  })
+
+  test('AJUS-07 sentAt (o que já foi pro Claude) vai e volta; inválido some sem derrubar nada', () => {
+    const asks = [{ note: 'mais largo', at: '2026-12-03T10:00:00.000Z', sentAt: '2026-12-03T10:00:01.000Z' }]
+    const m = buildManifest([annotation(1, { sentAt: '2026-12-03T09:00:00.000Z', followUps: asks })], meta)
+    expect(parseManifest(JSON.stringify(m))).toEqual({ ok: true, manifest: m })
+    const bad = JSON.parse(JSON.stringify(m))
+    bad.annotations[0].sentAt = 5
+    const parsed = parseManifest(JSON.stringify(bad))
+    expect(parsed.ok && 'sentAt' in parsed.manifest.annotations[0]!).toBe(false)
+    expect(parsed.ok && parsed.manifest.annotations[0]!.followUps).toEqual(asks)
+  })
+
+  test('REGE-01 Rodada com desfecho regerar sobrevive à ida e volta', () => {
+    const m = buildManifest([annotation(1, { variantRounds: [{ ...ROUND, outcome: { kind: 'regerar' } }] })], meta)
+    expect(parseManifest(JSON.stringify(m))).toEqual({ ok: true, manifest: m })
+  })
+
   test('HIST-04 Rodada inválida é descartada sem derrubar a anotação nem as válidas', () => {
     const bad = JSON.parse(JSON.stringify(buildManifest([annotation(1, { variantRounds: [ROUND] })], meta)))
     const invalid = [

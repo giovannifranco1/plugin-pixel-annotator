@@ -7,8 +7,6 @@ export const CSS_MAX_BYTES = 20 * 1024
 export const LABEL_MAX = 40
 /** Porquê da variante (VARI-01). */
 export const WHY_MAX = 300
-/** Texto do Misturar… (VARI-05). */
-export const MIX_MAX = 500
 /** Mensagem do `preview_css` e texto do Ajustar… (PREV-01). */
 export const MESSAGE_MAX = 500
 

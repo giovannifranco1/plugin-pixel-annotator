@@ -139,7 +139,10 @@ export async function startMcp(port: number, configDir: string) {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
   const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js')
   const client = new Client({ name: 'pxa-e2e', version: '0.0.0' })
-  const env = { ...process.env, PXA_PORT: String(port), PXA_CONFIG_DIR: configDir } as Record<string, string>
+  // Sem a caixa de entrada da sessão que roda o teste (INBX-01): o envio tem de sair no canal, para o cliente de teste,
+  // e nunca cair no Claude Code de quem rodou `npm run test:e2e`.
+  const { CLAUDE_CODE_MESSAGING_SOCKET: _socket, CLAUDE_CODE_MESSAGING_TOKEN: _token, ...base } = process.env
+  const env = { ...base, PXA_PORT: String(port), PXA_CONFIG_DIR: configDir } as Record<string, string>
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [MCP_ENTRY], env, stderr: 'ignore' }))
   return client
 }

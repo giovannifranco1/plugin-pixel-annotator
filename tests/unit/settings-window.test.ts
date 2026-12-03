@@ -169,8 +169,8 @@ describe('janela de Configurações', () => {
     expect(document.documentElement.dataset.pxaTheme).toBeUndefined()
     expect(document.documentElement.style.getPropertyValue('--pxa-paper')).toBe('')
     await expect.poll(async () => (await stored()).theme).toBe('noite')
-    // O seletor de tema do Painel acompanha.
-    await expect.poll(() => ui.root.querySelector<HTMLSelectElement>('.pxa-fun-bar select')!.value).toBe('noite')
+    // O Painel não tem seletor de Tema (TEMA-02): só Configurações troca.
+    expect(ui.root.querySelector('.pxa-fun-bar select[aria-label="Tema"]')).toBeNull()
   })
 
   test('JANE-05 o CSS da janela vem do shadow root e usa só as variáveis do PxA', () => {
