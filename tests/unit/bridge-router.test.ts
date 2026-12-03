@@ -4,6 +4,7 @@ import type { BridgeStatus } from '@/lib/bridge-client'
 import { MAX_SEND_IDS, type BridgeMessage, type Req } from '@/lib/bridge-protocol'
 import { defaultProfile, type Profile } from '@/lib/profile'
 import type { BridgeTabInfo, PxaMessage } from '@/lib/messages'
+import { portPair } from './fixtures/ports'
 
 const ORIGIN = 'http://localhost:3000'
 
@@ -204,6 +205,13 @@ describe('bridge-router', () => {
     expect(client.reconnect).toHaveBeenCalledTimes(2)
   })
 
+  test('VIVO-01 wake (alarme, troca de aba ou janela) só acorda o client; em replaced não reconecta', () => {
+    const { client, router } = setup({ status: { state: 'disconnected', reason: 'replaced' } })
+    router.wake()
+    expect(client.wake).toHaveBeenCalledTimes(1)
+    expect(client.reconnect).not.toHaveBeenCalled()
+  })
+
   test('CONE-11 clique no ícone fora de replaced só acorda; mensagem de aba fora da ponte também acorda', () => {
     const { client, router } = setup({ status: { state: 'disconnected', retryInMs: 8000, reason: 'server-gone' } })
     router.actionClicked()
@@ -302,5 +310,73 @@ describe('bridge-router', () => {
     expect(await fromTab(1, { type: 'pxa:bridge-send', ids: ids(101) })).toEqual({ ok: false, error: 'bad-args' })
     expect(client.sent.some((m) => m.t === 'send')).toBe(false)
     expect(await fromTab(1, { type: 'pxa:bridge-send', ids: ids(100) })).toEqual({ ok: true })
+  })
+
+  describe('porta persistente por aba (PORT-01)', () => {
+    /** Aba ligada com porta: a outra ponta responde aos pedidos com `answer`. */
+    /** `answer` devolvendo `null`: a aba não responde. */
+    async function linkedWithPort(answer: (op: string, args: unknown) => unknown = () => ({ ok: true, data: 'da-porta' })) {
+      const env = setup()
+      await env.fromTab(1, { type: 'pxa:bridge-state', state: info() })
+      const [bg, tab] = portPair()
+      tab.onMessage.addListener((m: any) => {
+        const res = m.t === 'req' ? answer(m.op, m.args) : null
+        if (res !== null) tab.postMessage({ t: 'res', id: m.id, res })
+      })
+      env.router.portConnected(bg, 1)
+      return { ...env, bg, tab }
+    }
+
+    test('pedido do Claude vai pela porta da aba com id e a resposta volta pelo mesmo id; tabs.send não é usado', async () => {
+      const { router, tabSend, tab } = await linkedWithPort()
+      expect(await router.onRequest(req())).toEqual({ t: 'res', id: 'r1', ok: true, data: 'da-porta' })
+      expect(tabSend).not.toHaveBeenCalledWith(1, expect.objectContaining({ type: 'pxa:bridge-req' }))
+      expect(tab.posted).toEqual([{ t: 'res', id: expect.any(String), res: { ok: true, data: 'da-porta' } }])
+    })
+
+    test('pedidos simultâneos não se misturam', async () => {
+      const { router } = await linkedWithPort((op, args) => ({ ok: true, data: (args as { id: string }).id }))
+      const [a, b] = await Promise.all([router.onRequest(req({ id: 'x', args: { id: 'A' } })), router.onRequest(req({ id: 'y', args: { id: 'B' } }))])
+      expect([a, b]).toEqual([{ t: 'res', id: 'x', ok: true, data: 'A' }, { t: 'res', id: 'y', ok: true, data: 'B' }])
+    })
+
+    test('a porta cai (aba fechou, navegou ou desligou): pedido pendente responde not-linked e a aba sai do registro', async () => {
+      const { router, client, tab } = await linkedWithPort(() => null)
+      const pending = router.onRequest(req())
+      tab.disconnect()
+      expect(await pending).toEqual({ t: 'res', id: 'r1', ok: false, error: 'not-linked' })
+      expect(client.sent.at(-1)).toEqual({ t: 'tab-gone', tabId: 1 })
+      expect(await router.onRequest(req({ id: 'r2' }))).toEqual({ t: 'res', id: 'r2', ok: false, error: 'not-linked' })
+    })
+
+    test('porta nova da mesma aba substitui a velha (service worker ou script reconectou)', async () => {
+      const { router, bg } = await linkedWithPort()
+      const [bg2, tab2] = portPair()
+      tab2.onMessage.addListener((m: any) => { if (m.t === 'req') tab2.postMessage({ t: 'res', id: m.id, res: { ok: true, data: 'nova' } }) })
+      router.portConnected(bg2, 1)
+      bg.disconnect() // a velha caindo depois não derruba a nova
+      expect(await router.onRequest(req())).toEqual({ t: 'res', id: 'r1', ok: true, data: 'nova' })
+    })
+
+    test('Reabrir em outra aba da origem vai pela porta dela', async () => {
+      const { fromTab, router, tabSend } = setup()
+      await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+      await fromTab(2, { type: 'pxa:bridge-state', state: info() })
+      const [bg, tab] = portPair()
+      const got: unknown[] = []
+      tab.onMessage.addListener((m) => got.push(m))
+      router.portConnected(bg, 2)
+      await fromTab(1, { type: 'pxa:bridge-reopen', id: 'a1' })
+      expect(got).toEqual([{ t: 'req', id: expect.any(String), op: 'reopen', args: { id: 'a1' } }])
+      expect(tabSend).not.toHaveBeenCalledWith(2, expect.objectContaining({ type: 'pxa:bridge-req' }))
+    })
+
+    test('sem porta, resposta vazia da aba (ninguém da ponte escutando) vira not-linked e tira a aba do registro, não no-response', async () => {
+      const { client, fromTab, router, tabSend } = setup()
+      await fromTab(1, { type: 'pxa:bridge-state', state: info() })
+      tabSend.mockResolvedValueOnce(undefined as unknown as object)
+      expect(await router.onRequest(req())).toEqual({ t: 'res', id: 'r1', ok: false, error: 'not-linked' })
+      expect(client.sent.at(-1)).toEqual({ t: 'tab-gone', tabId: 1 })
+    })
   })
 })

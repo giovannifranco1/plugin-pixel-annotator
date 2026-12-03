@@ -2,7 +2,7 @@
 // "Claude pode…") e mensagens da página de Configurações. Puro: client, Perfil e abas injetados.
 import type { BridgeClient, BridgeStatus } from './bridge-client'
 import { isSiteAllowed, MAX_SEND_IDS, normalizeOrigin, type Req, type Res, type TabState } from './bridge-protocol'
-import type { BridgeAck, BridgeReqResponse, BridgeSendResponse, PxaMessage } from './messages'
+import type { BridgeAck, BridgeReqResponse, BridgeSendResponse, PortLike, PortReq, PxaMessage } from './messages'
 import type { Profile } from './profile'
 
 export type RouterClient = Pick<
@@ -34,6 +34,10 @@ export interface BridgeRouter {
   profileChanged(prev: Profile, next: Profile): void
   /** Clique no ícone: ação explícita do dev, sai de `replaced` (CONE-12). */
   actionClicked(): void
+  /** VIVO-01: alarme ou troca de aba/janela acordou o service worker: religa se caiu (sem brigar em `replaced`). */
+  wake(): void
+  /** PORT-01: a ponte da aba abriu a porta dela (`runtime.onConnect`). */
+  portConnected(port: PortLike, tabId: number): void
 }
 
 type TabEntry = Omit<TabState, 't'>
@@ -45,7 +49,27 @@ export function createBridgeRouter(deps: BridgeRouterDeps): BridgeRouter {
   /** Todas as abas que mandaram estado, liberadas ou não; o filtro é aplicado no envio. */
   const linkedTabs = new Map<number, TabEntry>()
 
+  /** PORT-01: porta de cada aba e os pedidos esperando resposta nela. */
+  const ports = new Map<number, { port: PortLike; pending: Map<string, (res: BridgeReqResponse) => void> }>()
+  let seq = 0
+
   const allowed = (tab: TabEntry) => isSiteAllowed(tab.origin, deps.profile().sites)
+
+  /** Manda pela porta da aba; `null` = a aba não tem porta (cai no `tabs.send`). A porta caindo responde `not-linked`. */
+  function viaPort(tabId: number, op: PortReq['op'], args: unknown): Promise<BridgeReqResponse> | null {
+    const entry = ports.get(tabId)
+    if (!entry) return null
+    return new Promise((resolve) => {
+      const id = String(++seq)
+      entry.pending.set(id, resolve)
+      try {
+        entry.port.postMessage({ t: 'req', id, op, args } satisfies PortReq)
+      } catch {
+        entry.pending.delete(id)
+        resolve({ ok: false, error: 'not-linked' })
+      }
+    })
+  }
 
   function sync() {
     client.send({ t: 'sync', tabs: [...linkedTabs.values()].filter(allowed) })
@@ -68,7 +92,8 @@ export function createBridgeRouter(deps: BridgeRouterDeps): BridgeRouter {
     if (!origin) return
     for (const [tabId, tab] of linkedTabs) {
       if (tabId === fromTab || tab.origin !== origin) continue
-      deps.tabs.send(tabId, { type: 'pxa:bridge-req', op: 'reopen', args: { id } }).catch(() => {})
+      const sent = viaPort(tabId, 'reopen', { id })
+      if (!sent) deps.tabs.send(tabId, { type: 'pxa:bridge-req', op: 'reopen', args: { id } }).catch(() => {})
     }
   }
 
@@ -141,14 +166,18 @@ export function createBridgeRouter(deps: BridgeRouterDeps): BridgeRouter {
       if ((req.op === 'preview' || req.op === 'variants') && !claude.preview) return fail('disabled:preview') // SEGC-03
       let reply: BridgeReqResponse | undefined
       try {
-        reply = (await deps.tabs.send(req.tabId, { type: 'pxa:bridge-req', op: req.op, args: req.args })) as BridgeReqResponse | undefined
+        reply = await (viaPort(req.tabId, req.op, req.args) ??
+          (deps.tabs.send(req.tabId, { type: 'pxa:bridge-req', op: req.op, args: req.args }) as Promise<BridgeReqResponse | undefined>))
       } catch {
-        // Ninguém escutando: a aba fechou ou navegou sem avisar.
+        reply = undefined // ninguém escutando: a aba fechou ou navegou sem avisar
+      }
+      // Resposta vazia = a aba tem o content script mas a ponte não escuta (desligada, órfã): não está ligada.
+      if (!reply) {
         forget(req.tabId)
         return fail('not-linked')
       }
-      if (reply?.ok === true) return { t: 'res', id: req.id, ok: true, data: reply.data }
-      return fail(reply?.ok === false ? reply.error : 'no-response')
+      if (reply.ok) return { t: 'res', id: req.id, ok: true, data: reply.data }
+      return fail(reply.error)
     },
 
     onConnected: sync,
@@ -160,6 +189,34 @@ export function createBridgeRouter(deps: BridgeRouterDeps): BridgeRouter {
     profileChanged(prev, next) {
       if (prev.bridgePort !== next.bridgePort) client.reconnect()
       else if (prev.sites.join('\n') !== next.sites.join('\n')) sync()
+    },
+
+    portConnected(port, tabId) {
+      const old = ports.get(tabId)
+      const entry = { port, pending: new Map<string, (res: BridgeReqResponse) => void>() }
+      ports.set(tabId, entry)
+      if (old) {
+        for (const resolve of old.pending.values()) resolve({ ok: false, error: 'not-linked' })
+        try { old.port.disconnect() } catch { /* já caiu */ }
+      }
+      port.onMessage.addListener((msg) => {
+        const m = msg as { t?: unknown; id?: unknown; res?: BridgeReqResponse }
+        if (m?.t !== 'res' || typeof m.id !== 'string') return
+        const resolve = entry.pending.get(m.id)
+        entry.pending.delete(m.id)
+        resolve?.(m.res && typeof m.res === 'object' ? m.res : { ok: false, error: 'bad-response' })
+      })
+      port.onDisconnect.addListener(() => {
+        if (ports.get(tabId) !== entry) return // já trocada por uma porta nova
+        ports.delete(tabId)
+        for (const resolve of entry.pending.values()) resolve({ ok: false, error: 'not-linked' })
+        entry.pending.clear()
+        if (linkedTabs.has(tabId)) forget(tabId)
+      })
+    },
+
+    wake() {
+      client.wake()
     },
 
     actionClicked() {

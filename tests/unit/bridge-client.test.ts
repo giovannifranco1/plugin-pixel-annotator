@@ -130,12 +130,12 @@ describe('bridge-client', () => {
     expect(await p).toEqual({ ok: false, reason: 'no-server' })
   })
 
-  test('CONE-07 queda reconecta com backoff 1s, 2s, 4s… até 30s sem pedir pareamento', async () => {
+  test('CONE-07 queda reconecta com backoff 1s, 2s, 4s e depois a cada 5s (servidor local volta rápido) sem pedir pareamento', async () => {
     const h = setup()
     await h.client.start()
     await h.welcome()
     h.last().drop()
-    const delays = [1000, 2000, 4000, 8000, 16000, 30000, 30000]
+    const delays = [1000, 2000, 4000, 5000, 5000, 5000]
     for (const ms of delays) {
       expect(h.client.status()).toEqual({ state: 'disconnected', retryInMs: ms, reason: 'server-gone' })
       const n = h.sockets.length
@@ -148,7 +148,7 @@ describe('bridge-client', () => {
       h.last().drop()
     }
     // sucesso zera o backoff
-    await vi.advanceTimersByTimeAsync(30000)
+    await vi.advanceTimersByTimeAsync(5000)
     await flush()
     await h.welcome()
     h.last().drop()

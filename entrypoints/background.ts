@@ -1,9 +1,15 @@
 import { createBridgeClient } from '@/lib/bridge-client'
 import { createBridgeRouter, type BridgeRouter } from '@/lib/bridge-router'
 import { createCaptureQueue } from '@/lib/capture-queue'
-import { ANNOTATOR_FILE, BLOCKED_TITLE, DEFAULT_TITLE, PROBE_FILE, type PxaMessage } from '@/lib/messages'
+import { ANNOTATOR_FILE, BLOCKED_TITLE, BRIDGE_PORT, DEFAULT_TITLE, PROBE_FILE, type PortLike, type PxaMessage, type ToggleResponse } from '@/lib/messages'
 import { defaultProfile, type Profile } from '@/lib/profile'
 import { createProfileStorage, type ProfileArea } from '@/lib/profile-storage'
+
+/**
+ * VIVO-01: o navegador encerra o service worker ocioso e o WebSocket morre junto (visto no Yab: a Ponte caía ao sair
+ * da aba e só voltava quando algo acordava o worker). O alarme acorda a cada 30 s (o mínimo do Chrome) e religa.
+ */
+export const KEEPALIVE_ALARM = 'pxa-keepalive'
 
 /** Token da ponte: fora do Perfil, que é lido por content scripts em qualquer site. Só o background lê. */
 export const BRIDGE_TOKEN_KEY = 'pxa:bridge-token'
@@ -56,34 +62,63 @@ async function setBadge(tabId: number, text: string, title: string): Promise<voi
   await Promise.all([browser.action.setBadgeText({ tabId, text }), browser.action.setTitle({ tabId, title })])
 }
 
+/** O annotator da aba respondeu ao toggle? Rejeição (ninguém ouvindo) ou resposta vazia (só um script órfão) = não. */
+async function sendToggle(tabId: number): Promise<boolean> {
+  try {
+    const res = (await browser.tabs.sendMessage(tabId, { type: 'pxa:toggle' } satisfies PxaMessage)) as ToggleResponse | undefined
+    return typeof res?.active === 'boolean'
+  } catch {
+    return false
+  }
+}
+
 /**
- * Alterna o Modo Anotação na aba (ANOT-01/02). Pergunta ao isolated world se o annotator já existe
- * e injeta annotator + probe só na primeira vez. Qualquer falha marca a aba como não anotável (PLAT-02).
+ * Restos de um annotator órfão (a extensão foi recarregada ou atualizada com a aba aberta): o marcador
+ * faria a injeção nova desistir e a UI velha ficaria na página sem responder (VIVA-01).
  */
-export async function toggle(tabId: number): Promise<void> {
+function clearOrphan() {
+  delete (window as unknown as Record<string, unknown>).__pxaAnnotator
+  for (const node of document.querySelectorAll('pxa-root')) node.remove()
+}
+
+/**
+ * Alterna o Modo Anotação na aba (ANOT-01/02, VIVA-01). Pergunta ao annotator vivo (a mensagem, não o
+ * marcador: depois de recarregar a extensão o marcador pode sobrar de um script órfão); sem resposta,
+ * limpa os restos, injeta annotator + probe e manda de novo. Qualquer falha marca a aba como não anotável (PLAT-02).
+ */
+export async function toggle(tabId: number, quiet = false): Promise<void> {
   const target = { tabId }
   try {
-    const [check] = await browser.scripting.executeScript({
-      target,
-      func: () => Boolean((window as unknown as Record<string, unknown>).__pxaAnnotator),
-    })
-    if (!check?.result) {
+    if (!(await sendToggle(tabId))) {
+      await browser.scripting.executeScript({ target, func: clearOrphan })
       await Promise.all([
         browser.scripting.executeScript({ target, files: [ANNOTATOR_FILE] }),
         // COMP-04: sem o probe a anotação sai sem componente, mas o modo funciona.
         browser.scripting.executeScript({ target, files: [PROBE_FILE], world: 'MAIN' }).catch(() => undefined),
       ])
+      if (!(await sendToggle(tabId))) throw new Error('annotator-silent')
     }
-    await browser.tabs.sendMessage(tabId, { type: 'pxa:toggle' } satisfies PxaMessage)
   } catch {
-    return setBadge(tabId, '!', BLOCKED_TITLE)
+    // VOLT-01: religar sozinho depois de um reload pode falhar sem culpa da página (ex.: navegou para outra origem).
+    return quiet ? undefined : setBadge(tabId, '!', BLOCKED_TITLE)
   }
   await setBadge(tabId, '', DEFAULT_TITLE)
 }
 
 // Abas que pediram para reativar o PxA assim que a próxima navegação terminar (foco em anotação de
-// outra rota). O content não sobrevive à navegação, então quem reinjeta e reativa é o background.
+// outra rota, ou a página recarregou com o modo ativo: VOLT-01). O content não sobrevive à navegação,
+// então quem reinjeta e reativa é o background.
 const pendingReinject = new Set<number>()
+/** VOLT-01: abas que saíram com o PxA ligado → URL de onde saíram. Só religa se voltar na mesma URL (reload). */
+const pendingReload = new Map<number, string>()
+
+/** VOLT-01: a página saiu com o PxA ligado (reload do dev server depois de o Claude editar o código). */
+export function markReload(tabId: number, url: string): void {
+  pendingReload.set(tabId, url)
+}
+
+/** URL atual e se já há annotator na página (o dev clicou no ícone antes): aí não mexe, senão desligaria. */
+const pageAfterReload = () => ({ url: location.href, alive: '__pxaAnnotator' in window })
 
 /** Navega a aba até a URL da anotação e marca para reativar o PxA quando ela terminar de carregar. */
 export async function navigateForFocus(tabId: number, url: string): Promise<void> {
@@ -97,9 +132,17 @@ export async function navigateForFocus(tabId: number, url: string): Promise<void
 
 /** Fim do carregamento de uma aba que pediu reativação: reinjeta e liga o Modo Anotação de novo. */
 export async function onTabUpdated(tabId: number, status: string | undefined): Promise<void> {
-  if (status !== 'complete' || !pendingReinject.has(tabId)) return
-  pendingReinject.delete(tabId)
-  await toggle(tabId)
+  if (status !== 'complete') return
+  if (pendingReinject.delete(tabId)) return toggle(tabId, true)
+  const left = pendingReload.get(tabId)
+  if (left === undefined) return
+  pendingReload.delete(tabId)
+  // Navegar para outra página não religa (como antes); só o reload, que volta na mesma URL.
+  try {
+    const [res] = await browser.scripting.executeScript({ target: { tabId }, func: pageAfterReload })
+    const page = res?.result as ReturnType<typeof pageAfterReload> | undefined
+    if (page?.url === left && !page.alive) await toggle(tabId, true)
+  } catch { /* sem acesso à página (outra origem, activeTab perdido): o dev religa no ícone */ }
 }
 
 export default defineBackground(() => {
@@ -111,11 +154,30 @@ export default defineBackground(() => {
     if (tab.id !== undefined) void toggle(tab.id)
   })
 
+  // VIVO-01: listeners no topo acordam o worker encerrado; ao acordar, o client conecta (start) ou religa (wake).
+  void Promise.resolve(browser.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 })).catch(() => {})
+  browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === KEEPALIVE_ALARM) bridge.wake()
+  })
+  browser.tabs.onActivated.addListener(() => bridge.wake())
+  browser.windows.onFocusChanged.addListener(() => bridge.wake())
+
   browser.tabs.onUpdated.addListener((tabId, changeInfo) => void onTabUpdated(tabId, changeInfo.status))
-  browser.tabs.onRemoved.addListener((tabId) => bridge.tabRemoved(tabId))
+  browser.tabs.onRemoved.addListener((tabId) => {
+    pendingReinject.delete(tabId)
+    pendingReload.delete(tabId)
+    bridge.tabRemoved(tabId)
+  })
+
+  // PORT-01: cada aba ligada abre uma porta; os pedidos do Claude vão por ela.
+  browser.runtime.onConnect.addListener((port) => {
+    const tabId = port.sender?.tab?.id
+    if (port.name === BRIDGE_PORT && tabId !== undefined) bridge.portConnected(port as unknown as PortLike, tabId)
+  })
 
   // Chrome (sem polyfill) não aceita Promise como retorno do listener: sendResponse + `return true`.
   browser.runtime.onMessage.addListener((msg: PxaMessage, sender, sendResponse) => {
+    if (msg?.type === 'pxa:bridge-gone' && msg.unloading && sender.tab?.id !== undefined && sender.url) markReload(sender.tab.id, sender.url) // VOLT-01
     const bridged = bridge.onMessage(msg, sender)
     if (bridged) {
       bridged.then(sendResponse, (err: unknown) => sendResponse({ error: String(err) }))
