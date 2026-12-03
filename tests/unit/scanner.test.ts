@@ -44,6 +44,24 @@ describe('scanner', () => {
     expect(ui.root.querySelector('[data-pxa-ignore]') ?? ui.host.hasAttribute('data-pxa-ignore')).toBeTruthy()
   })
 
+  test('MODO-04 setHidden esconde molduras e selos sem perder o estado; mostrar de novo desenha', () => {
+    const a = annotated('#a', new DOMRect(10, 20, 100, 40))
+    const b = annotated('#b', new DOMRect(10, 80, 100, 40))
+    const scanner = createScanner(ui, store)
+    scanner.start(a.id)
+    scanner.wait(b.id, 'qual?')
+    scanner.setHidden(true)
+    scanner.measure()()
+    expect(frames()).toHaveLength(0)
+    expect(badges()).toHaveLength(0)
+    expect(scanner.state(a.id)).toBeDefined()
+    expect(scanner.state(b.id)!.waiting).toBe(true)
+    scanner.setHidden(false)
+    scanner.measure()()
+    expect(frames()).toHaveLength(2)
+    expect(badges()).toHaveLength(2)
+  })
+
   test('SCAN-03 várias anotações ao mesmo tempo; elemento fora da tela não desenha (o Painel mostra o estado)', () => {
     const a = annotated('#a', new DOMRect(10, 20, 100, 40))
     const b = annotated('#b', new DOMRect(10, 5000, 100, 40))
@@ -161,6 +179,17 @@ describe('scanner', () => {
     expect(STYLES).toMatch(/\.pxa-scan--waiting \.pxa-box::after \{[^}]*display: none/)
     expect(STYLES).toMatch(/\.pxa-scan-badge--waiting \{[^}]*var\(--pxa-wait\)/)
     expect(STYLES).toMatch(/\.pxa-scan-badge > span \{[^}]*text-overflow: ellipsis/)
+  })
+
+  test('FILA-01 queue: moldura parada em cor de espera e selo "Variantes na fila"', () => {
+    const a = annotated('#a', new DOMRect(10, 20, 100, 40))
+    const scanner = createScanner(ui, store)
+    scanner.queue(a.id)
+    scanner.measure()()
+    expect(scanner.state(a.id)).toEqual({ waiting: true, label: 'Variantes na fila' })
+    const [badge] = badges()
+    expect(badge!.textContent).toContain(`#${a.number} Variantes na fila`)
+    expect(badge!.classList.contains('pxa-scan-badge--waiting')).toBe(true)
   })
 
   test('SCAN-04 wait sem mensagem diz "Claude aguardando você"; liga mesmo sem scanner antes; desconhecida não liga', () => {

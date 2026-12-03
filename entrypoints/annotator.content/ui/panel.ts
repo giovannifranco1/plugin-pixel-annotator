@@ -1,22 +1,22 @@
 import type { UiHost } from './host'
 import { el } from './dom'
-import { CATEGORY_PIXEL_ICON, CHEVRON_DOWN, CHEVRON_UP, circleCheck, MENU, PLUG, pixelIcon, plugPalette, RESOLVED_CHECK, SEND } from './icons'
+import { CATEGORY_PIXEL_ICON, CHEVRON_DOWN, CHEVRON_UP, circleCheck, CLAUDE_MASCOT, CLAUDE_PALETTE, CLIPBOARD, MENU, pixelIcon, COMMENT_PLUS, RESOLVED_CHECK, SEND, SPARKLE } from './icons'
 import type { AnnotationStore } from '@/lib/store'
 import { hostOf, plural, variantLetter } from '@/lib/format'
 import { locate } from '@/lib/resolve'
 import { formatDateTime, outcomeText, roundSummary } from '@/lib/markdown'
-import type { VariantRound } from '@/lib/types'
+import { isSent, pendingFollowUp, wantsVariants, wentToClaude, type VariantRound } from '@/lib/types'
 import type { KeptPreview, PreviewSheet } from '../preview-sheet'
 import type { ScanState } from './scanner'
 import type { BridgeStatus } from '@/lib/messages'
-import { toneOf } from '@/lib/bridge-client'
 
 export interface PanelActions {
   onFocus(id: string): void
   onEdit(id: string): void
   onDelete(id: string): void
   onExportZip(): void
-  onCopyMarkdown(): void
+  /** Sem `ids`: todas (rodapé); com `ids`: só elas (COPI-01, botão do item no Copiar). */
+  onCopyMarkdown(ids?: string[]): void
   onClearAll(): void
   onPresent(): void // APRE-01
   onImport(file: File): void // IMPO-02
@@ -26,22 +26,27 @@ export interface PanelActions {
   onOptions(): void // CONF-01 / JANE-01
   /** Prévia mantida na aba (PREV-05): o Painel lê a cada redesenho e redesenha quando ela muda. */
   preview?: Pick<PreviewSheet, 'kept' | 'onChange'>
-  /** Remover prévia (PREV-05): quem chama tira a folha; o `onChange` da Prévia redesenha. */
-  onRemovePreview?(): void
   /** Mandar pro Claude (ENVI-02): um item ou as abertas do rodapé. */
   onSend(ids: string[]): void
   /** Scanner "Claude trabalhando" (SCAN-01/04): o Painel lê a cada redesenho e redesenha quando muda. */
   working?: { state(id: string): ScanState | undefined; onChange(fn: () => void): unknown }
   /** × do selo de trabalho no item (SCAN-02). */
   onStopWorking?(id: string): void
+  /** AJUS-04/05: botão de ajuste ao lado do check da Resolvida: mandar de novo com um comentário por cima. */
+  onResend?(id: string): void
+  /** ENVI-06: mandadas que ainda não voltaram: três pontos pulando, desabilitado, no lugar da seta. */
+  sending?: { has(id: string): boolean; onChange(fn: () => void): unknown }
+  /** Gerar variantes (GERA-01): liga/desliga o pedido de variantes da anotação. */
+  onToggleVariants?(id: string): void
 }
 
-const CONX_LABELS = { ok: 'Conectado ao Claude', wait: 'Reconectando ao Claude…', alert: 'Ponte desconectada — veja Configurações' } as const
-
-/** CONX-01: rótulo e cor do indicador da Ponte (a cor de `toneOf`, a mesma das Configurações); `null` = some (sem pareamento). */
-function conxOf(s: BridgeStatus): { tone: keyof typeof CONX_LABELS; label: string } | null {
-  const tone = toneOf(s)
-  return tone === 'idle' ? null : { tone, label: CONX_LABELS[tone] }
+/** CONX-01/MODO-07: rótulo e ponto do indicador: verde conectado, amarelo conectando, vermelho sem conexão (inclusive sem pareamento). */
+function conxOf(s: BridgeStatus): { dot: 'ok' | 'wait' | 'off'; label: string } {
+  if (s.state === 'connected') return { dot: 'ok', label: 'Conectado ao Claude' }
+  if (s.state === 'connecting') return { dot: 'wait', label: 'Conectando ao Claude…' }
+  if (s.state === 'unpaired') return { dot: 'off', label: 'Ponte não pareada — veja Configurações' }
+  if ('retryInMs' in s) return { dot: 'off', label: 'Sem conexão com o Claude — tentando de novo' }
+  return { dot: 'off', label: 'Ponte desconectada — veja Configurações' }
 }
 
 /** Ferramenta liga/desliga que outra feature põe no menu de ações (Raio-X: Detector e Lupa). */
@@ -53,8 +58,8 @@ export interface MenuTool {
 }
 
 const NOTE_PREVIEW = 60
-/** ENVI-02: botão só ícone no rodapé, à esquerda de Copiar markdown. */
-const SEND_OPEN = 'Mandar as anotações abertas pro Claude'
+/** ENVI-02/MODO-03: no Claude MCP o rodapé troca Copiar markdown por Enviar pro Claude. */
+const SEND_OPEN = 'Enviar as anotações abertas pro Claude'
 
 /** Painel estilo quest log (PAIN-01..05, EXPO-05). */
 /** `tools`: ferramentas liga/desliga no topo do menu de ações, separadas das ações por uma linha. */
@@ -90,6 +95,9 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
   // CONX-01: só o ícone (o cabeçalho é estreito em 390px); clicar abre as Configurações.
   const conx = el('button', { type: 'button', className: 'pxa-conx', hidden: true, onclick: () => actions.onOptions() })
   let conxDrawn = ''
+  let bridge: BridgeStatus = { state: 'unpaired' }
+  /** MODO-02/03: botões de envio, indicador e selo do scanner só nos modos do Claude. */
+  let claudeMode = false
   const header = el('header', {}, headStart, title, conx, menuBtn, collapse)
   // Faixa do cabeçalho com a Prévia mantida por seletor (PREV-05); vazia some.
   const previewSlot = el('div', { className: 'pxa-preview-slot' })
@@ -173,15 +181,28 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     ]
   }
 
-  /** Menu de uma anotação: editar, desenhar no print (só com print, DESE-05), reabrir (só Resolvida, RESO-03) e excluir. */
+  /** Menu de uma anotação: editar, desenhar no print (só com print, DESE-05), reabrir (só Resolvida e fora do Claude MCP, RESO-03/AJUS-06) e excluir. */
   function itemMenu(a: Item): Node[] {
     return [
-      menuItem('Editar', `Editar a nota da anotação ${a.number}`, () => actions.onEdit(a.id)),
+      ...(claudeMode && actions.onToggleVariants ? [variantsItem(a)] : []),
+      // AJUS-07: no Claude MCP, o que já foi pro Claude não se edita: o Editar some.
+      ...(claudeMode && isSent(a) ? [] : [menuItem('Editar', `Editar a nota da anotação ${a.number}`, () => actions.onEdit(a.id))]),
       ...(a.shot ? [menuItem('Desenhar no print', `Desenhar no print da anotação ${a.number}`, () => actions.onDraw(a.id))] : []),
       sep(),
-      ...(a.resolution ? [menuItem('Reabrir', `Reabrir a anotação ${a.number}`, () => actions.onReopen(a.id))] : []),
+      // AJUS-06: no Claude MCP o balão de ajuste substitui o Reabrir.
+      ...(a.resolution && !claudeMode ? [menuItem('Reabrir', `Reabrir a anotação ${a.number}`, () => actions.onReopen(a.id))] : []),
       menuItem('Excluir', `Excluir a anotação ${a.number}`, () => actions.onDelete(a.id), false, true),
     ]
+  }
+
+  /** GERA-01: "Gerar variantes" com o check à direita quando ligado, como as ferramentas do Raio-X. */
+  function variantsItem(a: Item) {
+    return toolItem({
+      label: 'Gerar variantes',
+      title: `O Claude propõe variantes para a anotação ${a.number} antes de mexer no código`,
+      isOn: () => wantsVariants(a),
+      toggle: () => actions.onToggleVariants?.(a.id),
+    })
   }
 
   function renderMenu() {
@@ -252,13 +273,13 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       return
     }
     const empty = count === 0
-    const open = store.list().filter((a) => !a.resolution).map((a) => a.id)
-    const sendOpen = el('button', { type: 'button', className: 'pxa-send-open', title: SEND_OPEN, disabled: open.length === 0, onclick: () => actions.onSend(open) }, pixelIcon(SEND))
-    sendOpen.setAttribute('aria-label', SEND_OPEN)
+    const open = store.list().filter((a) => !a.resolution && !actions.sending?.has(a.id)).map((a) => a.id) // ENVI-06: as já mandadas não vão de novo
+    const primary = claudeMode
+      ? el('button', { type: 'button', className: 'pxa-primary pxa-send-open', title: SEND_OPEN, disabled: open.length === 0, onclick: () => actions.onSend(open) }, 'Enviar pro Claude')
+      : el('button', { type: 'button', className: 'pxa-primary', textContent: 'Copiar markdown', disabled: empty, onclick: () => actions.onCopyMarkdown() })
     footer.replaceChildren(
       el('button', { type: 'button', textContent: 'Limpar tudo', disabled: empty, onclick: () => { confirming = true; render() } }),
-      sendOpen,
-      el('button', { type: 'button', className: 'pxa-primary', textContent: 'Copiar markdown', disabled: empty, onclick: () => actions.onCopyMarkdown() }),
+      primary,
     )
   }
 
@@ -279,6 +300,8 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       ),
       el('span', { className: 'pxa-item-path', textContent: a.path }),
       el('span', { className: 'pxa-item-note', textContent: note }),
+      // AJUS-02: o último ajuste pedido depois de Resolvida (texto, nunca HTML).
+      ...(a.followUps?.length ? [el('span', { className: 'pxa-item-followup' }, el('b', { textContent: 'Ajuste: ' }), a.followUps.at(-1)!.note)] : []),
       // RESO-02: resumo do Claude como texto (nunca HTML).
       ...(a.resolution
         ? [el('span', { className: 'pxa-item-resolution' }, pixelIcon(RESOLVED_CHECK), el('span', { textContent: a.resolution.summary }))]
@@ -287,21 +310,64 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     )
     // Editar, Desenhar e Excluir num ⋮ por anotação (pedido do dev: ícones soltos poluíam a linha).
     const actionsBtn = kebab('pxa-icon pxa-item-menu', `Ações da anotação ${a.number}`, () => itemMenu(a))
-    const send = el('button', { type: 'button', className: 'pxa-icon pxa-item-send', title: 'Mandar pro Claude', onclick: () => actions.onSend([a.id]) }, pixelIcon(SEND))
-    send.setAttribute('aria-label', `Mandar a anotação ${a.number} pro Claude`)
+    // AJUS-05/09: balão em toda anotação que já foi pro Claude, à direita da seta (colado no ⋮). Com ajuste ainda não mandado, edita esse ajuste;
+    // com tudo mandado, põe uma nota nova por cima.
+    const redo = () => {
+      if (!actions.onResend || !wentToClaude(a)) return []
+      const pending = !!pendingFollowUp(a)
+      const r = el('button', {
+        type: 'button',
+        className: 'pxa-icon pxa-item-redo',
+        title: pending ? 'Editar o ajuste que ainda não foi pro Claude' : 'Não gostou? Pedir um ajuste ao Claude',
+        onclick: () => actions.onResend?.(a.id),
+      }, pixelIcon(COMMENT_PLUS))
+      r.setAttribute('aria-label', pending ? `Editar o ajuste da anotação ${a.number}` : `Pedir um ajuste na anotação ${a.number}`)
+      return [r]
+    }
+    const send = () => {
+      // AJUS-04/05: Resolvida mostra o check rosa (só indicação) e, do lado, o balão.
+      if (a.resolution && actions.onResend) {
+        const done = el('span', { className: 'pxa-item-done', title: 'Resolvida pelo Claude' }, circleCheck())
+        done.setAttribute('role', 'img')
+        done.setAttribute('aria-label', `Anotação ${a.number} resolvida`)
+        return [done, ...redo()]
+      }
+      // ENVI-06: mandada e ainda com o Claude: três pontos pulando, desabilitado (sem clique duplo).
+      if (actions.sending?.has(a.id)) {
+        const w = el('button', { type: 'button', className: 'pxa-icon pxa-item-send', title: 'Com o Claude…', disabled: true }, el('span', { className: 'pxa-dots' }, el('span'), el('span'), el('span')))
+        w.setAttribute('aria-label', `Anotação ${a.number} com o Claude`)
+        w.setAttribute('aria-busy', 'true')
+        return [w, ...redo()]
+      }
+      const b = el('button', { type: 'button', className: 'pxa-icon pxa-item-send', title: 'Mandar pro Claude', onclick: () => actions.onSend([a.id]) }, pixelIcon(SEND))
+      b.setAttribute('aria-label', `Mandar a anotação ${a.number} pro Claude`)
+      return [b, ...redo()]
+    }
+    // GERA-01: o brilho só aparece com "Gerar variantes" ligado; clicar desliga.
+    const sparkle = () => {
+      if (!actions.onToggleVariants || !wantsVariants(a)) return []
+      const b = el('button', { type: 'button', className: 'pxa-icon pxa-item-gen', title: 'Gera variantes — clique para desligar', onclick: () => actions.onToggleVariants?.(a.id) }, pixelIcon(SPARKLE))
+      b.setAttribute('aria-label', `Desligar Gerar variantes da anotação ${a.number}`)
+      return [b]
+    }
+    const copy = () => {
+      const b = el('button', { type: 'button', className: 'pxa-icon pxa-item-copy', title: 'Copiar o markdown desta anotação', onclick: () => actions.onCopyMarkdown([a.id]) }, pixelIcon(CLIPBOARD))
+      b.setAttribute('aria-label', `Copiar a anotação ${a.number}`)
+      return b
+    }
     const below = [
       ...workingRow(a),
       ...(kept?.annotationId === a.id ? [previewRow(kept.label, 'pxa-item-preview')] : []),
       ...(a.variantRounds?.length ? [variantsBlock(a.variantRounds)] : []),
     ]
-    const li = el('li', { className: a.resolution ? 'pxa-item pxa-item--resolved' : 'pxa-item' }, main, send, actionsBtn, ...below)
+    const li = el('li', { className: a.resolution ? 'pxa-item pxa-item--resolved' : 'pxa-item' }, main, ...(claudeMode ? [...sparkle(), ...send()] : [copy()]), actionsBtn, ...below)
     li.dataset.id = a.id
     return li
   }
 
   /** Selo do scanner (SCAN-01) ou "Claude perguntou: …" (SCAN-04), com × para apagar (SCAN-02/06). */
   function workingRow(a: Item) {
-    const scan = actions.working?.state(a.id)
+    const scan = claudeMode ? actions.working?.state(a.id) : undefined
     if (!scan) return []
     const stop = el('button', { type: 'button', textContent: '×', title: 'Esconder o scanner', onclick: () => actions.onStopWorking?.(a.id) })
     stop.setAttribute('aria-label', `Esconder o scanner da anotação ${a.number}`)
@@ -309,16 +375,9 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     return [el('div', { className: scan.waiting ? 'pxa-item-working pxa-item-working--waiting' : 'pxa-item-working' }, badge, stop)]
   }
 
-  /** Selo **Prévia** com `what` (rótulo ou seletor) e o botão Remover prévia (PREV-05). */
+  /** Só o selo **Prévia** (PREV-05/06); `what` (rótulo ou seletor) fica no title. Sai sozinho quando o Claude resolve. */
   function previewRow(what: string, className: string) {
-    const remove = el('button', { type: 'button', textContent: 'Remover prévia', title: 'Tirar o CSS do Claude da página', onclick: () => actions.onRemovePreview?.() })
-    return el(
-      'div',
-      { className },
-      el('span', { className: 'pxa-preview-badge', textContent: 'Prévia' }),
-      el('span', { className: 'pxa-preview-what', textContent: what, title: what }),
-      remove,
-    )
+    return el('div', { className }, el('span', { className: 'pxa-preview-badge', textContent: 'Prévia', title: `Prévia do Claude na página: ${what}` }))
   }
 
   /** Resumo das rodadas de variantes + detalhe ao expandir (HIST-02). Tudo como texto (SEGC-04). */
@@ -339,7 +398,6 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
         'li',
         { className: 'pxa-round' },
         el('span', { className: 'pxa-round-head', textContent: `Rodada ${n + 1} · ${formatDateTime(new Date(r.at))} · ${outcomeText(r.outcome)}` }),
-        ...(r.outcome.kind === 'misturar' ? [el('q', { className: 'pxa-round-mix', textContent: `"${r.outcome.text}"` })] : []),
         el('ul', {}, ...r.variants.map((v, i) =>
           el('li', { className: i === chosen ? 'pxa-round-chosen' : '', textContent: `${variantLetter(i)} — ${v.label}${i === chosen ? ' (escolhida)' : ''}: ${v.why}` }),
         )),
@@ -395,6 +453,21 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
   }
 
   store.subscribe(render)
+  actions.sending?.onChange(render) // ENVI-06
+  function drawConx() {
+    const c = claudeMode ? conxOf(bridge) : null
+    const key = c ? `${c.dot}|${c.label}` : ''
+    if (key === conxDrawn) return
+    conxDrawn = key
+    conx.hidden = c === null
+    if (!c) return conx.replaceChildren()
+    conx.title = c.label
+    conx.setAttribute('aria-label', c.label)
+    const dot = el('span', { className: 'pxa-conx-dot' })
+    dot.dataset.tone = c.dot
+    conx.replaceChildren(pixelIcon(CLAUDE_MASCOT, 1, CLAUDE_PALETTE), dot)
+  }
+
   actions.preview?.onChange(render)
   actions.working?.onChange(render)
   return {
@@ -425,18 +498,17 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       menuBtn.title = value ? 'Ações (há novidades)' : 'Ações'
       if (open?.button === menuBtn) renderMenu()
     },
-    /** Indicador da Ponte no cabeçalho (CONX-01). */
+    /** Indicador da Ponte no cabeçalho (CONX-01, MODO-07): mascote do Claude com o ponto do estado. */
     setBridge(status: BridgeStatus) {
-      const c = conxOf(status)
-      const key = c ? `${c.tone}|${c.label}` : ''
-      if (key === conxDrawn) return
-      conxDrawn = key
-      conx.hidden = c === null
-      if (!c) return conx.replaceChildren()
-      conx.dataset.tone = c.tone
-      conx.title = c.label
-      conx.setAttribute('aria-label', c.label)
-      conx.replaceChildren(pixelIcon(PLUG, 1, plugPalette(c.tone)))
+      bridge = status
+      drawConx()
+    },
+    /** MODO-02/03: liga ou desliga os controles do Claude (modo Claude MCP). */
+    setClaudeMode(on: boolean) {
+      if (on === claudeMode) return
+      claudeMode = on
+      drawConx()
+      render()
     },
     /** Recolhe em tela mobile e expande fora dela, até o dev decidir à mão. */
     autoCollapse(mobile: boolean) {

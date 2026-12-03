@@ -4,7 +4,7 @@ import { createVariantPicker, type VariantPicker } from '@/entrypoints/annotator
 import { createPreviewSheet, type PreviewSheet } from '@/entrypoints/annotator.content/preview-sheet'
 import { STYLES } from '@/entrypoints/annotator.content/ui/styles'
 import { VARIANTS_TIMEOUT_MS } from '@/lib/bridge-protocol'
-import { MESSAGE_MAX, MIX_MAX } from '@/lib/css-guard'
+import { MESSAGE_MAX } from '@/lib/css-guard'
 import type { Variant } from '@/lib/types'
 
 let ui: UiHost
@@ -54,6 +54,9 @@ const win = () => ui.root.querySelector<HTMLElement>('.pxa-variants')
 const visible = () => !!win() && win()!.style.display !== 'none'
 const cards = () => [...ui.root.querySelectorAll<HTMLElement>('.pxa-variants .pxa-variant-card')]
 const button = (text: string) => [...ui.root.querySelectorAll<HTMLButtonElement>('.pxa-variants button')].find((b) => b.textContent === text)!
+/** SAIR-01: o passo de confirmação antes de sair do Seletor. */
+const confirmText = () => win()!.querySelector('.pxa-variant-confirm:not([hidden]) .pxa-variant-confirm-text')?.textContent ?? null
+const confirmExit = () => click(button('Confirmar'))
 const click = (node: Element) => node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }))
 const key = (k: string, on: EventTarget = window) => {
   const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, composed: true })
@@ -82,13 +85,17 @@ describe('variant-picker: preview', () => {
     expect(cards()).toHaveLength(1)
     expect(win()!.querySelector('.pxa-variant-msg')!.textContent).toBe('Deixei <b>vermelho</b>')
     expect(win()!.querySelector('b')).toBeNull()
-    expect(['Manter', 'Desfazer', 'Ajustar…'].map((t) => !!button(t))).toEqual([true, true, true])
+    expect(['OK', 'Cancelar', 'Ajustar…'].map((t) => !!button(t))).toEqual([true, true, true])
+    // PREV-07: Cancelar à esquerda, OK no canto direito (pedido do dev)
+    const footer = win()!.querySelector('.pxa-variant-actions')!
+    expect([...footer.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancelar', 'Ajustar…', 'OK'])
+    expect(button('OK').classList.contains('pxa-variant-choose')).toBe(true) // margin-left: auto
   })
 
   test('PREV-01 Manter devolve manter e a Prévia fica aplicada e marcada', async () => {
     layout(new DOMRect(100, 200, 300, 40))
     const answer = setup().preview(target(), { css: '#alvo { color: red }', message: 'x', annotationId: 'a1' })
-    click(button('Manter'))
+    click(button('OK'))
     await expect(answer).resolves.toBe('manter')
     expect(color()).toBe('red')
     expect(sheet.kept()).toEqual({ label: 'Prévia', annotationId: 'a1' })
@@ -98,7 +105,7 @@ describe('variant-picker: preview', () => {
   test('PREV-01 Manter com alvo seletor guarda o seletor', async () => {
     layout(new DOMRect(100, 200, 300, 40))
     const answer = setup().preview(target(), { css: '#alvo { color: red }', message: 'x', selector: '#alvo' })
-    click(button('Manter'))
+    click(button('OK'))
     await answer
     expect(sheet.kept()).toEqual({ label: 'Prévia', selector: '#alvo' })
   })
@@ -106,7 +113,7 @@ describe('variant-picker: preview', () => {
   test('PREV-02 Desfazer devolve desfazer e tira o CSS', async () => {
     layout(new DOMRect(100, 200, 300, 40))
     const answer = setup().preview(target(), { css: '#alvo { color: red }', message: 'x' })
-    click(button('Desfazer'))
+    click(button('Cancelar'))
     await expect(answer).resolves.toBe('desfazer')
     expect(sheet.active()).toBe(false)
     expect(color()).not.toBe('red')
@@ -169,6 +176,23 @@ describe('variant-picker: variants', () => {
     expect(win()!.querySelector('.pxa-variant-asked')).toBeNull()
   })
 
+  test('RECO-01 a recomendada pelo Claude tem o badge Recomendado e já abre aplicada', () => {
+    layout(new DOMRect(100, 200, 300, 40))
+    void setup().variants(target(), { variants: VARIANTS, requested: 3, recommended: 1 })
+    const badges = cards().map((c) => c.querySelector('.pxa-variant-badge')?.textContent ?? null)
+    expect(badges).toEqual([null, 'Recomendado', null])
+    expect(cards()[1]!.getAttribute('aria-label')).toBe('B: Azul (recomendada pelo Claude)')
+    expect(cards().map((c) => c.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false'])
+    expect(color()).toBe('blue')
+  })
+
+  test('RECO-01 sem recomendada: nenhum badge e A aplicada', () => {
+    layout(new DOMRect(100, 200, 300, 40))
+    void setup().variants(target(), { variants: VARIANTS, requested: 3 })
+    expect(ui.root.querySelector('.pxa-variant-badge')).toBeNull()
+    expect(cards()[0]!.hasAttribute('aria-label')).toBe(false)
+  })
+
   test('VARI-02 teclas 1–4 e clique no cartão trocam a variante; tecla sem cartão é ignorada', () => {
     layout(new DOMRect(100, 200, 300, 40))
     void setup().variants(target(), { variants: VARIANTS, requested: 3 })
@@ -196,15 +220,22 @@ describe('variant-picker: variants', () => {
     expect(sheet.active()).toBe(false)
   })
 
-  test('VARI-02 teclas não valem com foco no campo de texto nem com o Seletor fechado', async () => {
+  test('VARI-08 só Original, Regerar, Cancelar e Escolher (à direita); nenhum campo de texto', () => {
+    layout(new DOMRect(100, 200, 300, 40))
+    void setup().variants(target(), { variants: VARIANTS, requested: 3 })
+    const actions = win()!.querySelector('.pxa-variant-actions')!
+    expect([...actions.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Original', 'Regerar', 'Cancelar', 'Escolher'])
+    expect(win()!.querySelector('textarea, input')).toBeNull()
+    const rule = STYLES.slice(STYLES.indexOf('.pxa-variant-choose {'), STYLES.indexOf('}', STYLES.indexOf('.pxa-variant-choose {')))
+    expect(rule).toContain('margin-left: auto')
+    expect(button('Escolher').classList.contains('pxa-variant-choose')).toBe(true)
+  })
+
+  test('VARI-02 teclas não valem com o Seletor fechado', async () => {
     layout(new DOMRect(100, 200, 300, 40))
     const answer = setup().variants(target(), { variants: VARIANTS, requested: 3 })
-    click(button('Misturar…'))
-    const field = win()!.querySelector('textarea')!
-    expect(key('2', field).defaultPrevented).toBe(false)
-    expect(key('Enter', field).defaultPrevented).toBe(false)
-    expect(color()).toBe('red')
-    click(button('Nenhuma'))
+    click(button('Cancelar'))
+    confirmExit()
     await answer
     expect(key('2').defaultPrevented).toBe(false)
   })
@@ -214,44 +245,84 @@ describe('variant-picker: variants', () => {
     const answer = setup().variants(target(), { variants: VARIANTS, requested: 3, annotationId: 'a1' })
     key('2')
     click(button('Escolher'))
+    expect(confirmText()).toBe('Escolher B — "Azul"?')
+    confirmExit()
     await expect(answer).resolves.toEqual({ kind: 'escolhida', index: 1 })
     expect(color()).toBe('blue')
     expect(sheet.kept()).toEqual({ label: 'Azul', annotationId: 'a1' })
     expect(visible()).toBe(false)
   })
 
-  test('VARI-03 Enter escolhe a variante atual; com Original não escolhe', async () => {
+  test('VARI-03 Enter escolhe a selecionada (com Original, pergunta se fica com o original)', async () => {
     layout(new DOMRect(100, 200, 300, 40))
     const p = setup()
     const answer = p.variants(target(), { variants: VARIANTS, requested: 3 })
     key('0')
-    expect(button('Escolher').disabled).toBe(true)
+    expect(button('Escolher').disabled).toBe(false)
     key('Enter')
+    expect(confirmText()).toBe('Ficar com o original?')
+    key('Escape')
     expect(p.isOpen()).toBe(true)
     key('3')
     expect(key('Enter').defaultPrevented).toBe(true)
+    expect(confirmText()).toBe('Escolher C — "Verde"?')
+    key('Enter') // SAIR-01: o segundo Enter confirma
     await expect(answer).resolves.toEqual({ kind: 'escolhida', index: 2 })
     expect(color()).toBe('green')
   })
 
-  test('VARI-04 Nenhuma devolve nenhuma e volta ao original', async () => {
+  test('SAIR-01 Voltar (ou Esc) na confirmação volta aos cartões com a mesma variante, sem responder', async () => {
+    layout(new DOMRect(100, 200, 300, 40))
+    const p = setup()
+    void p.variants(target(), { variants: VARIANTS, requested: 3 })
+    key('2')
+    click(button('Cancelar'))
+    expect(confirmText()).toBe('Fechar sem escolher?')
+    expect(win()!.querySelector<HTMLElement>('.pxa-variant-actions')!.hidden).toBe(true)
+    expect(win()!.querySelector('.pxa-variant-confirm')!.textContent).toContain('Não dá para voltar a esta tela.')
+    key('1') // trocar de variante fica parado enquanto confirma
+    expect(color()).toBe('blue')
+    click(button('Voltar'))
+    expect(confirmText()).toBeNull()
+    expect(win()!.querySelector<HTMLElement>('.pxa-variant-actions')!.hidden).toBe(false)
+    expect(p.isOpen()).toBe(true)
+    expect(color()).toBe('blue')
+    click(button('Escolher'))
+    key('Escape')
+    expect(confirmText()).toBeNull()
+    expect(p.isOpen()).toBe(true)
+  })
+
+  test('REGE-01 Regerar pede outras variantes (a quantidade pedida) e volta ao original', async () => {
+    layout(new DOMRect(100, 200, 300, 40))
+    const answer = setup().variants(target(), { variants: VARIANTS, requested: 4 })
+    click(button('Regerar'))
+    expect(confirmText()).toBe('Pedir 4 variantes novas ao Claude?')
+    confirmExit()
+    await expect(answer).resolves.toEqual({ kind: 'regerar' })
+    expect(sheet.active()).toBe(false)
+    expect(sheet.kept()).toBeNull()
+  })
+
+  test('VARI-04 Original + Escolher devolve nenhuma (ficou com o original) e a página fica sem o CSS', async () => {
     layout(new DOMRect(100, 200, 300, 40))
     const answer = setup().variants(target(), { variants: VARIANTS, requested: 3 })
-    click(button('Nenhuma'))
+    click(button('Original'))
+    click(button('Escolher'))
+    expect(confirmText()).toBe('Ficar com o original?')
+    confirmExit()
     await expect(answer).resolves.toEqual({ kind: 'nenhuma' })
     expect(sheet.active()).toBe(false)
     expect(sheet.kept()).toBeNull()
   })
 
-  test('VARI-05 Misturar… abre um campo (até MIX_MAX); Enviar devolve misturar e volta ao original', async () => {
+  test('VARI-06 Cancelar (confirmado) devolve dispensado e volta ao original', async () => {
     layout(new DOMRect(100, 200, 300, 40))
     const answer = setup().variants(target(), { variants: VARIANTS, requested: 3 })
-    click(button('Misturar…'))
-    const field = win()!.querySelector('textarea')!
-    expect(field.maxLength).toBe(MIX_MAX)
-    field.value = 'cor da A com a borda da B'
-    click(button('Enviar'))
-    await expect(answer).resolves.toEqual({ kind: 'misturar', text: 'cor da A com a borda da B' })
+    click(button('Cancelar'))
+    expect(confirmText()).toBe('Fechar sem escolher?')
+    confirmExit()
+    await expect(answer).resolves.toEqual({ kind: 'dispensado' })
     expect(sheet.active()).toBe(false)
   })
 
@@ -264,16 +335,20 @@ describe('variant-picker: variants', () => {
     expect(sheet.active()).toBe(false)
   })
 
-  test('VARI-06 Esc, × e pagehide devolvem dispensado e voltam ao original', async () => {
+  test('VARI-06/SAIR-01 Esc e × (confirmados) e pagehide devolvem dispensado e voltam ao original', async () => {
     layout(new DOMRect(100, 200, 300, 40))
     const p = setup()
     let answer = p.variants(target(), { variants: VARIANTS, requested: 3 })
     key('Escape')
+    expect(confirmText()).toBe('Fechar sem escolher?')
+    confirmExit()
     await expect(answer).resolves.toEqual({ kind: 'dispensado' })
     expect(sheet.active()).toBe(false)
 
     answer = p.variants(target(), { variants: VARIANTS, requested: 3 })
     click(ui.root.querySelector('.pxa-variants > header button')!)
+    expect(confirmText()).toBe('Fechar sem escolher?')
+    confirmExit()
     await expect(answer).resolves.toEqual({ kind: 'dispensado' })
     expect(sheet.active()).toBe(false)
 
@@ -306,7 +381,7 @@ describe('variant-picker: variants', () => {
     const third = p.preview(target(), { css: '#alvo { color: blue }', message: 'y' })
     await expect(second).resolves.toEqual({ kind: 'substituído' })
     expect(color()).toBe('blue')
-    click(button('Desfazer'))
+    click(button('Cancelar'))
     await expect(third).resolves.toBe('desfazer')
     expect(ui.root.querySelectorAll('.pxa-variants')).toHaveLength(1)
   })
@@ -315,6 +390,15 @@ describe('variant-picker: variants', () => {
     layout(new DOMRect(100, 200, 300, 40))
     void setup().variants(target(), { variants: VARIANTS, requested: 2 })
     expect(win()!.querySelector('.pxa-variant-asked')!.textContent).toBe('o dev pediu 2')
+  })
+
+  test('GERA-01 sem "Gerar variantes" (pedido 1): não mostra "o dev pediu" e Regerar pede outras tantas quanto as recebidas', () => {
+    layout(new DOMRect(100, 200, 300, 40))
+    void setup().variants(target(), { variants: VARIANTS, requested: 1 })
+    expect(win()!.querySelector('.pxa-variant-asked')).toBeNull()
+    const regen = [...win()!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Regerar')!
+    regen.click()
+    expect(win()!.querySelector('.pxa-variant-confirm')!.textContent).toContain(`Pedir ${VARIANTS.length} variantes novas ao Claude?`)
   })
 
   test('VARI-08 janela arrastável pelo cabeçalho, no shadow root do PxA', () => {
@@ -360,16 +444,107 @@ describe('variant-picker: variants', () => {
     expect(rule('.pxa-variants-body')).toContain('overflow-y: auto')
   })
 
-  test('SEGC-04 rótulo, porquê e texto do Misturar… entram como texto, nunca HTML', async () => {
+  test('RECO-02 janela mais larga (560px) com cartões de no mínimo 200px', () => {
+    const rule = (sel: string) => STYLES.slice(STYLES.indexOf(`${sel} {`), STYLES.indexOf('}', STYLES.indexOf(`${sel} {`)))
+    expect(rule('.pxa-variants')).toContain('width: 560px')
+    expect(rule('.pxa-variant-cards')).toContain('minmax(200px, 1fr)')
+  })
+
+  test('SEGC-04 rótulo e porquê entram como texto, nunca HTML', async () => {
     layout(new DOMRect(100, 200, 300, 40))
     const evil: Variant[] = [{ label: '<img src=x onerror=alert(1)>', why: '<script>alert(1)</script>', css: '#alvo { color: red }' }]
     const answer = setup().variants(target(), { variants: evil, requested: 1 })
     expect(win()!.querySelector('img, script')).toBeNull()
     expect(cards()[0]!.querySelector('.pxa-variant-label')!.textContent).toBe('<img src=x onerror=alert(1)>')
     expect(cards()[0]!.querySelector('.pxa-variant-why')!.textContent).toBe('<script>alert(1)</script>')
-    click(button('Misturar…'))
-    win()!.querySelector('textarea')!.value = '<b>oi</b>'
-    click(button('Enviar'))
-    await expect(answer).resolves.toEqual({ kind: 'misturar', text: '<b>oi</b>' })
+    click(button('Cancelar'))
+    confirmExit()
+    await expect(answer).resolves.toEqual({ kind: 'dispensado' })
   })
 })
+
+describe('variant-picker: fila de variantes (FILA-01..04)', () => {
+  const OTHER: Variant[] = [
+    { label: 'Grande', why: 'Mais área.', css: '#alvo { padding: 20px }' },
+    { label: 'Pequeno', why: 'Menos área.', css: '#alvo { padding: 2px }' },
+  ]
+  const queueText = () => win()!.querySelector('.pxa-variants-queue')!.textContent
+
+  test('FILA-01 um pedido com outro aberto entra na fila (não substitui); abre quando o atual termina', async () => {
+    layout(new DOMRect(100, 200, 300, 40))
+    const p = setup()
+    const events: string[] = []
+    const first = p.variants(target(), { variants: VARIANTS, requested: 3, number: 35 }, { onOpen: () => events.push('open 35'), onQueue: () => events.push('queue 35') })
+    const second = p.variants(target(), { variants: OTHER, requested: 2, number: 36 }, { onOpen: () => events.push('open 36'), onQueue: () => events.push('queue 36') })
+    expect(events).toEqual(['open 35', 'queue 36'])
+    expect(cards()[0]!.textContent).toContain('Vermelho') // o primeiro continua aberto
+    expect(win()!.querySelector('.pxa-variants-title')!.textContent).toContain('#35')
+    expect(queueText()).toBe('1 de 2')
+    click(button('Escolher'))
+    confirmExit()
+    await expect(first).resolves.toEqual({ kind: 'escolhida', index: 0 })
+    await vi.waitFor(() => expect(events).toEqual(['open 35', 'queue 36', 'open 36']))
+    expect(visible()).toBe(true)
+    expect(cards()[0]!.textContent).toContain('Grande')
+    expect(win()!.querySelector('.pxa-variants-title')!.textContent).toContain('#36')
+    expect(queueText()).toBe('2 de 2')
+    click(button('Cancelar'))
+    confirmExit()
+    await expect(second).resolves.toEqual({ kind: 'dispensado' })
+    expect(visible()).toBe(false)
+  })
+
+  test('FILA-01 sozinho não mostra contador; o lote zera quando a fila esvazia', async () => {
+    layout(new DOMRect(100, 200, 300, 40))
+    const p = setup()
+    const a = p.variants(target(), { variants: VARIANTS, requested: 3 })
+    expect(queueText()).toBe('')
+    click(button('Cancelar'))
+    confirmExit()
+    await a
+    void p.variants(target(), { variants: VARIANTS, requested: 3 })
+    expect(queueText()).toBe('')
+  })
+
+  test('FILA-02 o prazo de 10 min de cada um só começa quando ele aparece', async () => {
+    vi.useFakeTimers()
+    layout(new DOMRect(100, 200, 300, 40))
+    const p = setup()
+    const first = p.variants(target(), { variants: VARIANTS, requested: 3 })
+    const second = p.variants(target(), { variants: OTHER, requested: 2 })
+    vi.advanceTimersByTime(VARIANTS_TIMEOUT_MS - 1000)
+    click(button('Cancelar'))
+    confirmExit()
+    await first
+    await vi.advanceTimersByTimeAsync(VARIANTS_TIMEOUT_MS - 1000)
+    expect(p.isOpen()).toBe(true) // o segundo ainda tem 1 s
+    await vi.advanceTimersByTimeAsync(1000)
+    await expect(second).resolves.toEqual({ kind: 'sem resposta' })
+  })
+
+  test('FILA-03 desligar o PxA (dismiss) responde dispensado ao aberto e a todos da fila', async () => {
+    layout(new DOMRect(100, 200, 300, 40))
+    const p = setup()
+    const all = [p.variants(target(), { variants: VARIANTS, requested: 3 }), p.variants(target(), { variants: OTHER, requested: 2 }), p.variants(target(), { variants: OTHER, requested: 2 })]
+    p.dismiss()
+    await expect(Promise.all(all)).resolves.toEqual([{ kind: 'dispensado' }, { kind: 'dispensado' }, { kind: 'dispensado' }])
+    expect(visible()).toBe(false)
+  })
+
+  test('FILA-04 uma Prévia substitui o aberto como antes; a fila de variantes segue depois dela', async () => {
+    layout(new DOMRect(100, 200, 300, 40))
+    const p = setup()
+    const first = p.variants(target(), { variants: VARIANTS, requested: 3 })
+    const second = p.variants(target(), { variants: OTHER, requested: 2 })
+    const prev = p.preview(target(), { css: '#alvo { color: pink }', message: 'Olha' })
+    await expect(first).resolves.toEqual({ kind: 'substituído' })
+    expect(win()!.textContent).toContain('Olha')
+    click(button('Cancelar'))
+    await expect(prev).resolves.toBe('desfazer')
+    await vi.waitFor(() => expect(cards()[0]!.textContent).toContain('Grande'))
+    click(button('Cancelar'))
+    confirmExit()
+    await expect(second).resolves.toEqual({ kind: 'dispensado' })
+  })
+})
+

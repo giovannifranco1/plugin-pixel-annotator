@@ -3,6 +3,7 @@ import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host
 import { createPanel, type PanelActions } from '@/entrypoints/annotator.content/ui/panel'
 import { createPreviewSheet } from '@/entrypoints/annotator.content/preview-sheet'
 import { STYLES } from '@/entrypoints/annotator.content/ui/styles'
+import { CLAUDE_MASCOT, CLAUDE_PALETTE, CLIPBOARD, COMMENT_PLUS, pixelIcon, SEND, SPARKLE } from '@/entrypoints/annotator.content/ui/icons'
 import { createStore, type AnnotationStore } from '@/lib/store'
 import { draft } from './fixtures/annotations'
 
@@ -10,7 +11,7 @@ let ui: UiHost
 let store: AnnotationStore
 let panel: ReturnType<typeof createPanel>
 /** Só as ações obrigatórias; a Prévia (opcional) entra nos testes dela. */
-type BaseActions = Omit<PanelActions, 'preview' | 'onRemovePreview' | 'working' | 'onStopWorking'>
+type BaseActions = Required<Omit<PanelActions, 'preview' | 'working' | 'onStopWorking' | 'sending'>>
 let actions: { [K in keyof BaseActions]: ReturnType<typeof vi.fn<BaseActions[K]>> }
 
 beforeEach(() => {
@@ -21,7 +22,7 @@ beforeEach(() => {
     onExportZip: vi.fn<PanelActions['onExportZip']>(), onCopyMarkdown: vi.fn<PanelActions['onCopyMarkdown']>(), onClearAll: vi.fn<PanelActions['onClearAll']>(),
     onPresent: vi.fn<PanelActions['onPresent']>(), onImport: vi.fn<PanelActions['onImport']>(), onDraw: vi.fn<PanelActions['onDraw']>(),
     onChangelog: vi.fn<PanelActions['onChangelog']>(), onReopen: vi.fn<PanelActions['onReopen']>(), onOptions: vi.fn<PanelActions['onOptions']>(),
-    onSend: vi.fn<PanelActions['onSend']>(),
+    onSend: vi.fn<PanelActions['onSend']>(), onToggleVariants: vi.fn<BaseActions['onToggleVariants']>(), onResend: vi.fn<BaseActions['onResend']>(),
   }
   panel = createPanel(ui, store, actions)
   panel.show()
@@ -82,11 +83,11 @@ describe('panel', () => {
     expect(actions.onDelete).toHaveBeenCalledWith(a.id)
   })
 
-  test('PAIN-03/PAIN-04 cada item tem só o Mandar pro Claude (ENVI-02) e o ⋮ (ícones pixel, sem emoji); Excluir vem por último, destacado', () => {
+  test('PAIN-03/PAIN-04/COPI-01 no modo Copiar cada item tem copiar e o ⋮ (ícones pixel, sem emoji); Excluir vem por último, destacado', () => {
     store.add(draft())
     const li = $('li.pxa-item')!
     const btns = Array.from(li.querySelectorAll(':scope > button'))
-    expect(btns.map((b) => b.getAttribute('aria-label') ?? 'main')).toEqual(['main', 'Mandar a anotação 1 pro Claude', 'Ações da anotação 1'])
+    expect(btns.map((b) => b.getAttribute('aria-label') ?? 'main')).toEqual(['main', 'Copiar a anotação 1', 'Ações da anotação 1'])
     const kebab = btns[2]!
     expect(kebab.querySelector('svg[shape-rendering="crispEdges"][width="12"]')).not.toBeNull()
     expect(kebab.textContent).toBe('')
@@ -108,14 +109,14 @@ describe('panel', () => {
     expect($$('.pxa-menu .pxa-menu-item').map((b) => b.textContent)).toEqual(['Apresentar', 'Importar .zip', 'Exportar .zip', 'Changelog', 'Configurações'])
   })
 
-  test('EXPO-01 exportar .zip fica no menu de ações do cabeçalho; rodapé com mandar abertas (ENVI-02), limpar e copiar', () => {
+  test('EXPO-01 exportar .zip fica no menu de ações do cabeçalho; rodapé do modo Markdown com limpar e copiar', () => {
     store.add(draft())
     expect(menuBtn().querySelector('svg[shape-rendering="crispEdges"]')).not.toBeNull()
     expect(menuBtn().getAttribute('aria-haspopup')).toBe('menu')
     menuItem('Exportar .zip').click()
     expect(actions.onExportZip).toHaveBeenCalled()
     expect($('.pxa-menu')!.hidden).toBe(true) // escolher um item fecha o menu
-    expect(Array.from($('footer')!.querySelectorAll('button')).map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(['Limpar tudo', 'Mandar as anotações abertas pro Claude', 'Copiar markdown'])
+    expect(Array.from($('footer')!.querySelectorAll('button')).map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(['Limpar tudo', 'Copiar markdown'])
     expect($('footer .pxa-primary')!.textContent).toBe('Copiar markdown')
   })
 
@@ -389,6 +390,47 @@ describe('panel', () => {
     expect($('.pxa-menu')!.hidden).toBe(true)
   })
 
+  test('AJUS-06 no Claude MCP a Resolvida não tem Reabrir no ⋮ (o balão de ajuste faz esse papel)', () => {
+    const a = store.add(draft())
+    store.resolve(a.id, 'feito')
+    panel.setClaudeMode(true)
+    itemMenu(1, 'Editar')
+    expect($$('.pxa-menu .pxa-menu-item').map((b) => b.textContent)).not.toContain('Reabrir')
+  })
+
+  test('AJUS-07 no Claude MCP, depois de ir pro Claude o ⋮ não tem Editar (nem outra opção no lugar)', () => {
+    const a = store.add(draft())
+    panel.setClaudeMode(true)
+    itemMenu(1, 'Editar')
+    panel.closeMenu()
+    store.markSent([a.id])
+    itemMenu(1, 'Excluir')
+    expect($$('.pxa-menu .pxa-menu-item').map((b) => b.textContent)).toEqual(['Gerar variantes', 'Desenhar no print', 'Excluir'])
+    panel.closeMenu()
+    store.followUp(a.id, 'mais largo') // ajuste ainda não mandado: esse dá para editar
+    expect(itemMenu(1, 'Editar')).toBeDefined()
+    panel.setClaudeMode(false)
+    store.markSent([a.id])
+    expect(itemMenu(1, 'Editar')).toBeDefined() // no Copiar não trava
+  })
+
+  test('AJUS-09 o balão fica em toda anotação que já foi pro Claude: com ajuste pendente vira editar, depois de mandar volta a pôr nota por cima', () => {
+    const a = store.add(draft())
+    panel.setClaudeMode(true)
+    const redo = () => $<HTMLButtonElement>(`li[data-id="${a.id}"] .pxa-item-redo`)
+    expect(redo()).toBeNull() // nunca foi: só a seta
+    store.markSent([a.id])
+    expect(redo()!.getAttribute('aria-label')).toBe('Pedir um ajuste na anotação 1')
+    // seta à esquerda, balão colado no ⋮ (pedido do dev)
+    expect(Array.from($(`li[data-id="${a.id}"]`)!.children).map((c) => c.className.split(' ').find((k) => k.startsWith('pxa-item-') && k !== 'pxa-item-main') ?? c.tagName)).toEqual(['DIV', 'pxa-item-send', 'pxa-item-redo', 'pxa-item-menu'].map((k, i) => (i === 0 ? expect.anything() : k)))
+    store.followUp(a.id, 'mais largo')
+    expect(redo()!.getAttribute('aria-label')).toBe('Editar o ajuste da anotação 1')
+    redo()!.click()
+    expect(actions.onResend).toHaveBeenCalledWith(a.id)
+    store.markSent([a.id])
+    expect(redo()!.getAttribute('aria-label')).toBe('Pedir um ajuste na anotação 1')
+  })
+
   test('CONF-01 item Configurações no menu de ações pede pxa:open-options', () => {
     const item = menuItem('Configurações')
     const children = $$('.pxa-menu > *')
@@ -405,14 +447,13 @@ describe('panel', () => {
       { label: 'Vermelho', why: 'contraste', css: '#a { color: red }' },
       { label: 'Azul <b>', why: 'marca <i>x</i>', css: '#a { color: blue }' },
     ]
-    /** Painel ligado a uma folha de Prévia real (num document falso); Remover prévia = `clear`, como no controller. */
+    /** Painel ligado a uma folha de Prévia real (num document falso). */
     function withPreview() {
       panel.hide()
       ui.layer.replaceChildren()
       const sheet = createPreviewSheet({ adoptedStyleSheets: [] } as unknown as Document)
-      const onRemovePreview = vi.fn(() => sheet.clear())
-      createPanel(ui, store, { ...actions, preview: sheet, onRemovePreview }).show()
-      return { sheet, onRemovePreview }
+      createPanel(ui, store, { ...actions, preview: sheet }).show()
+      return { sheet }
     }
 
     /** Abre o <details> como o clique no summary: `open` + evento `toggle`. */
@@ -438,7 +479,7 @@ describe('panel', () => {
       const a = store.add(draft())
       expect($('.pxa-item-variants')).toBeNull()
       store.addRound(a.id, { requested: 2, variants, outcome: { kind: 'nenhuma' } })
-      expect($('.pxa-item-variants-line')!.textContent).toBe('Variantes: 1 rodada · última: nenhuma serviu')
+      expect($('.pxa-item-variants-line')!.textContent).toBe('Variantes: 1 rodada · última: ficou com o original')
       store.addRound(a.id, { requested: 2, variants, outcome: { kind: 'escolhida', index: 1 } })
       expect($('.pxa-item-variants-line')!.textContent).toBe('Variantes: 2 rodadas · última: escolhida B "Azul <b>"')
       const details = $<HTMLDetailsElement>('.pxa-item-variants details')!
@@ -451,48 +492,141 @@ describe('panel', () => {
       expect(details.querySelector('b, i')).toBeNull() // SEGC-04: rótulo e porquê só como texto
     })
 
-    test('HIST-02 Misturar… aparece com o texto do dev', () => {
+    test('HIST-02 Regerar aparece como "pediu outras"', () => {
       const a = store.add(draft())
-      store.addRound(a.id, { requested: 2, variants, outcome: { kind: 'misturar', text: 'cor do B com o peso do A' } })
-      expect($('.pxa-item-variants-line')!.textContent).toBe('Variantes: 1 rodada · última: misturar')
-      const details = $<HTMLDetailsElement>('.pxa-item-variants details')!
-      openDetails(details)
-      expect(details.textContent).toContain('"cor do B com o peso do A"')
+      store.addRound(a.id, { requested: 2, variants, outcome: { kind: 'regerar' } })
+      expect($('.pxa-item-variants-line')!.textContent).toBe('Variantes: 1 rodada · última: pediu outras')
     })
 
-    test('PREV-05 selo Prévia + Remover prévia no item quando a Prévia mantida é da anotação', () => {
-      const { sheet, onRemovePreview } = withPreview()
+    test('PREV-05 só o selo Prévia no item quando a Prévia mantida é da anotação (sem texto repetido nem botão)', () => {
+      const { sheet } = withPreview()
       const a = store.add(draft())
       store.add(draft())
       sheet.show('#a { color: blue }')
       expect($('.pxa-preview-badge')).toBeNull()
       sheet.keep({ label: 'Azul', annotationId: a.id })
-      const item = $(`li[data-id="${a.id}"]`)!
-      expect(item.querySelector('.pxa-preview-badge')!.textContent).toBe('Prévia')
-      expect(item.textContent).toContain('Azul')
+      const row = $(`li[data-id="${a.id}"] .pxa-item-preview`)!
+      expect(row.textContent).toBe('Prévia')
+      expect(row.querySelector('button')).toBeNull()
+      expect(row.querySelector<HTMLElement>('.pxa-preview-badge')!.title).toBe('Prévia do Claude na página: Azul')
       expect($$('.pxa-preview-badge')).toHaveLength(1)
       expect($('.pxa-preview-bar')).toBeNull()
-      button('Remover prévia').click()
-      expect(onRemovePreview).toHaveBeenCalledTimes(1)
-      expect($('.pxa-preview-badge')).toBeNull()
     })
 
-    test('PREV-05 Prévia por seletor: selo e Remover prévia no cabeçalho', () => {
-      const { sheet, onRemovePreview } = withPreview()
+    test('PREV-05 Prévia por seletor: só o selo no cabeçalho', () => {
+      const { sheet } = withPreview()
       sheet.show('button.pay { color: red }')
       sheet.keep({ label: 'Prévia', selector: 'button.pay' })
       const bar = $('.pxa-preview-bar')!
-      expect(bar.querySelector('.pxa-preview-badge')!.textContent).toBe('Prévia')
-      expect(bar.textContent).toContain('button.pay')
-      bar.querySelector<HTMLButtonElement>('button')!.click()
-      expect(onRemovePreview).toHaveBeenCalledTimes(1)
-      expect($('.pxa-preview-bar')).toBeNull()
+      expect(bar.textContent).toBe('Prévia')
+      expect(bar.querySelector('button')).toBeNull()
+      expect(bar.querySelector<HTMLElement>('.pxa-preview-badge')!.title).toBe('Prévia do Claude na página: button.pay')
     })
   })
 })
 
 describe('panel: Mandar pro Claude, scanner e conexão', () => {
+  test('MODO-02 modo Markdown (padrão): sem botão de envio, sem indicador e sem selo do scanner; rodapé como antes', () => {
+    const a = store.add(draft())
+    panel.setBridge({ state: 'connected' })
+    expect($('.pxa-item-send')).toBeNull()
+    expect($('footer .pxa-send-open')).toBeNull()
+    expect([...$$('footer button')].map((b) => b.textContent)).toEqual(['Limpar tudo', 'Copiar markdown'])
+    expect($<HTMLButtonElement>('header .pxa-conx')!.hidden).toBe(true)
+    panel.setClaudeMode(true)
+    expect($(`li[data-id="${a.id}"] .pxa-item-send`)).not.toBeNull()
+    expect($('footer .pxa-send-open')).not.toBeNull()
+    expect($<HTMLButtonElement>('header .pxa-conx')!.hidden).toBe(false)
+    panel.setClaudeMode(false)
+    expect($('.pxa-item-send')).toBeNull()
+    expect($<HTMLButtonElement>('header .pxa-conx')!.hidden).toBe(true)
+  })
+
+  test('COPI-01 no Copiar cada item tem o botão de copiar só ele (ícone de prancheta); no Claude MCP some', () => {
+    const a = store.add(draft())
+    const copy = () => $<HTMLButtonElement>(`li[data-id="${a.id}"] .pxa-item-copy`)
+    expect(copy()!.getAttribute('aria-label')).toBe(`Copiar a anotação ${a.number}`)
+    expect(copy()!.title).toBe('Copiar o markdown desta anotação')
+    expect(copy()!.querySelector('svg')!.outerHTML).toBe(pixelIcon(CLIPBOARD).outerHTML)
+    copy()!.click()
+    expect(actions.onCopyMarkdown).toHaveBeenCalledWith([a.id])
+    panel.setClaudeMode(true)
+    expect(copy()).toBeNull()
+  })
+
+  test('GERA-02 ícone de envio do item é a seta (➤); o Enviar pro Claude do rodapé é só texto', () => {
+    panel.setClaudeMode(true)
+    store.add(draft())
+    expect($('.pxa-item-send')!.querySelector('svg')!.outerHTML).toBe(pixelIcon(SEND).outerHTML)
+    expect($('footer .pxa-send-open')!.querySelector('svg')).toBeNull()
+  })
+
+  test('AJUS-05 Resolvida no Claude MCP: check em círculo rosa (só indicação) e, do lado, o balão de pedir ajuste', () => {
+    panel.setClaudeMode(true)
+    const a = store.add(draft())
+    expect($('.pxa-item-redo')).toBeNull()
+    store.resolve(a.id, 'feito')
+    expect($('.pxa-item-send')).toBeNull()
+    const done = $('li .pxa-item-done')!
+    expect(done.tagName).toBe('SPAN') // não é botão
+    expect(done.getAttribute('aria-label')).toBe('Anotação 1 resolvida')
+    expect(done.querySelector('circle')).not.toBeNull()
+    expect(STYLES).toMatch(/\.pxa-item-done \{[^}]*color: var\(--pxa-primary\)/)
+    const redo = $<HTMLButtonElement>('button[aria-label="Pedir um ajuste na anotação 1"]')!
+    expect(redo.querySelector('svg')!.outerHTML).toBe(pixelIcon(COMMENT_PLUS).outerHTML)
+    expect(redo.title).toBe('Não gostou? Pedir um ajuste ao Claude')
+    redo.click()
+    expect(actions.onResend).toHaveBeenCalledWith(a.id)
+    expect(actions.onSend).not.toHaveBeenCalled()
+  })
+
+  test('ENVI-06 mandada: loading desabilitado no lugar da seta até voltar; o rodapé não manda de novo', () => {
+    const ids = new Set<string>()
+    let changed = () => {}
+    panel = createPanel(ui, store, { ...actions, sending: { has: (id) => ids.has(id), onChange: (fn) => { changed = fn } } })
+    panel.show()
+    panel.setClaudeMode(true)
+    const a = store.add(draft())
+    const b = store.add(draft())
+    ids.add(a.id)
+    changed()
+    const busy = $<HTMLButtonElement>(`li[data-id="${a.id}"] .pxa-item-send`)!
+    expect(busy.disabled).toBe(true)
+    expect(busy.querySelector('.pxa-dots')).not.toBeNull()
+    expect(busy.getAttribute('aria-busy')).toBe('true')
+    expect($(`li[data-id="${b.id}"] .pxa-item-send svg`)).not.toBeNull()
+    $<HTMLButtonElement>('footer .pxa-send-open')!.click()
+    expect(actions.onSend).toHaveBeenCalledWith([b.id])
+    ids.delete(a.id)
+    changed()
+    expect($<HTMLButtonElement>(`li[data-id="${a.id}"] .pxa-item-send`)!.disabled).toBe(false)
+  })
+
+  test('GERA-01 "Gerar variantes" no ⋮ (só no Claude MCP); o brilho rosa só aparece na linha quando ligado e clicar nele desliga', () => {
+    const a = store.add(draft())
+    expect(itemMenu(1, 'Gerar variantes')).toBeUndefined() // Copiar: sem o item
+    $<HTMLButtonElement>('button[aria-label="Ações da anotação 1"]')!.click()
+    panel.setClaudeMode(true)
+    expect($('.pxa-item-gen')).toBeNull() // desligado: nada na linha
+    const item = itemMenu(1, 'Gerar variantes')
+    expect(item.getAttribute('role')).toBe('menuitemcheckbox')
+    expect(item.getAttribute('aria-checked')).toBe('false')
+    item.click()
+    expect(actions.onToggleVariants).toHaveBeenCalledWith(a.id)
+
+    store.update(a.id, { variantCount: 4 })
+    const sparkle = $<HTMLButtonElement>('li .pxa-item-gen')!
+    expect(sparkle.querySelector('svg')!.outerHTML).toBe(pixelIcon(SPARKLE).outerHTML)
+    expect(sparkle.getAttribute('aria-label')).toBe('Desligar Gerar variantes da anotação 1')
+    expect(itemMenu(1, 'Gerar variantes').getAttribute('aria-checked')).toBe('true')
+    sparkle.click()
+    expect(actions.onToggleVariants).toHaveBeenCalledTimes(2)
+    // a ordem na linha: brilho, avião, ⋮
+    expect([...$$('li.pxa-item > button')].map((b) => b.className)).toEqual(['pxa-item-main', 'pxa-icon pxa-item-gen', 'pxa-icon pxa-item-send', 'pxa-icon pxa-item-menu'])
+  })
+
   test('ENVI-02 cada item tem o botão pixel Mandar pro Claude; clicar manda o id da anotação', () => {
+    panel.setClaudeMode(true)
     const a = store.add(draft({ note: 'primeira' }))
     store.add(draft({ note: 'segunda' }))
     const btn = $<HTMLButtonElement>('button[aria-label="Mandar a anotação 1 pro Claude"]')!
@@ -504,15 +638,13 @@ describe('panel: Mandar pro Claude, scanner e conexão', () => {
     expect($$('li.pxa-item .pxa-item-send')).toHaveLength(2)
   })
 
-  test('ENVI-02 rodapé: botão só ícone, entre Limpar tudo e Copiar markdown, manda só as não Resolvidas; desabilitado sem nenhuma aberta', () => {
+  test('ENVI-02/MODO-03 rodapé do Claude MCP: só Limpar tudo e Enviar pro Claude (principal, só texto, sem Copiar markdown); manda só as não Resolvidas', () => {
+    panel.setClaudeMode(true)
     const open = () => $<HTMLButtonElement>('footer .pxa-send-open')!
-    expect(open().textContent).toBe('') // só o ícone pixel
-    expect(open().querySelector('svg')).not.toBeNull()
-    expect(open().title).toBe('Mandar as anotações abertas pro Claude')
-    expect(open().getAttribute('aria-label')).toBe('Mandar as anotações abertas pro Claude')
-    expect(open().previousElementSibling!.textContent).toBe('Limpar tudo')
-    expect(open().nextElementSibling!.textContent).toBe('Copiar markdown')
-    expect(STYLES).not.toMatch(/\.pxa-send-open \{[^}]*100%/) // sem a linha inteira
+    expect([...$$('footer button')].map((b) => b.textContent)).toEqual(['Limpar tudo', 'Enviar pro Claude'])
+    expect(open().classList.contains('pxa-primary')).toBe(true)
+    expect(open().querySelector('svg')).toBeNull()
+    expect(open().title).toBe('Enviar as anotações abertas pro Claude')
     expect(open().disabled).toBe(true)
     const a = store.add(draft())
     const b = store.add(draft())
@@ -536,6 +668,7 @@ describe('panel: Mandar pro Claude, scanner e conexão', () => {
     const onStopWorking = vi.fn((id: string) => { scans.delete(id); notify() })
     panel = createPanel(ui, store, { ...actions, working: { state: (id) => scans.get(id), onChange: (fn) => { notify = fn } }, onStopWorking })
     panel.show()
+    panel.setClaudeMode(true)
     return { scans, notify: () => notify(), onStopWorking }
   }
 
@@ -571,29 +704,59 @@ describe('panel: Mandar pro Claude, scanner e conexão', () => {
     expect($('.pxa-item-working')).toBeNull()
   })
 
-  test('CONX-01 indicador da conexão no cabeçalho: verde conectado, amarelo reconectando, vermelho desconectado, some sem pareamento', () => {
+  test('MODO-04 modo Markdown esconde o selo do scanner no item; voltar mostra o que ainda vale', () => {
+    const { scans, notify } = withScanner()
+    const a = store.add(draft())
+    scans.set(a.id, { waiting: true, label: 'Claude perguntou: qual?' })
+    notify()
+    panel.setClaudeMode(false)
+    expect($('.pxa-item-working')).toBeNull()
+    panel.setClaudeMode(true)
+    expect($(`li[data-id="${a.id}"] .pxa-item-working`)!.textContent).toContain('Claude perguntou: qual?')
+  })
+
+  test('MODO-07 indicador é o mascote do Claude: ponto verde conectado, amarelo conectando, vermelho sem conexão', () => {
+    panel.setClaudeMode(true)
     const conx = () => $<HTMLButtonElement>('header .pxa-conx')!
-    expect(conx().hidden).toBe(true) // status desconhecido = não pareado
+    const dot = () => conx().querySelector<HTMLElement>('.pxa-conx-dot')!
     panel.setBridge({ state: 'connected' })
-    expect(conx().hidden).toBe(false)
+    expect(conx().querySelector('svg')!.outerHTML).toBe(pixelIcon(CLAUDE_MASCOT, 1, CLAUDE_PALETTE).outerHTML)
+    expect(dot().dataset.tone).toBe('ok')
+    panel.setBridge({ state: 'connecting' })
+    expect(dot().dataset.tone).toBe('wait')
+    for (const s of [{ state: 'unpaired' }, { state: 'disconnected', retryInMs: 2000, reason: 'server-gone' }, { state: 'disconnected', reason: 'replaced' }, { state: 'disconnected', reason: 'version' }] as const) {
+      panel.setBridge(s)
+      expect(conx().hidden).toBe(false)
+      expect(dot().dataset.tone).toBe('off')
+    }
+    expect(STYLES).toMatch(/--pxa-conx-ok: #3fbf5f/)
+    expect(STYLES).toMatch(/--pxa-conx-off: #e5484d/)
+    expect(STYLES).toMatch(/\.pxa-conx-dot\[data-tone="ok"\] \{[^}]*var\(--pxa-conx-ok\)/)
+    expect(STYLES).toMatch(/\.pxa-conx-dot\[data-tone="wait"\] \{[^}]*var\(--pxa-wait\)/)
+    expect(STYLES).toMatch(/\.pxa-conx-dot\[data-tone="off"\] \{[^}]*var\(--pxa-conx-off\)/)
+  })
+
+  test('CONX-01 indicador da conexão no cabeçalho: rótulos por estado, aparece também sem pareamento', () => {
+    panel.setClaudeMode(true)
+    const conx = () => $<HTMLButtonElement>('header .pxa-conx')!
+    expect(conx().hidden).toBe(false) // status desconhecido = não pareado: mascote com ponto vermelho
+    expect(conx().getAttribute('aria-label')).toBe('Ponte não pareada — veja Configurações')
+    panel.setBridge({ state: 'connected' })
     expect(conx().getAttribute('aria-label')).toBe('Conectado ao Claude')
     expect(conx().title).toBe('Conectado ao Claude')
-    expect(conx().dataset.tone).toBe('ok')
     expect(conx().querySelector('svg')).not.toBeNull()
     expect(conx().textContent).toBe('') // só o ícone: cabe em 390px
-    for (const s of [{ state: 'connecting' }, { state: 'disconnected', retryInMs: 2000, reason: 'server-gone' }] as const) {
-      panel.setBridge(s)
-      expect(conx().getAttribute('aria-label')).toBe('Reconectando ao Claude…')
-      expect(conx().dataset.tone).toBe('wait')
-    }
+    panel.setBridge({ state: 'connecting' })
+    expect(conx().getAttribute('aria-label')).toBe('Conectando ao Claude…')
+    panel.setBridge({ state: 'disconnected', retryInMs: 2000, reason: 'server-gone' })
+    expect(conx().getAttribute('aria-label')).toBe('Sem conexão com o Claude — tentando de novo')
     for (const s of [{ state: 'disconnected', reason: 'replaced' }, { state: 'disconnected', reason: 'version' }] as const) {
       panel.setBridge(s)
       expect(conx().getAttribute('aria-label')).toBe('Ponte desconectada — veja Configurações')
-      expect(conx().dataset.tone).toBe('alert')
     }
     conx().click()
     expect(actions.onOptions).toHaveBeenCalledTimes(1)
-    panel.setBridge({ state: 'unpaired' })
+    panel.setClaudeMode(false)
     expect(conx().hidden).toBe(true)
   })
 })

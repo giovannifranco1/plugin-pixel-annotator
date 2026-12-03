@@ -33,6 +33,7 @@ export interface ScanState {
 
 /** VARV-01: com mais de uma variante pedida, o selo diz quantas. */
 const workingLabel = (n: number) => (n > 1 ? `Claude gerando ${n} variantes…` : 'Claude trabalhando…')
+const QUEUED_LABEL = 'Variantes na fila'
 const waitingLabel = (message?: string) => (message ? `Claude perguntou: ${message}` : 'Claude aguardando você')
 
 /**
@@ -112,6 +113,11 @@ export function createScanner(ui: UiHost, store: AnnotationStore, opts: { reques
     if (set(id, true, waitingLabel(message))) changed()
   }
 
+  /** FILA-01: rodada de variantes pronta esperando a vez no Seletor (moldura parada, cor de espera). */
+  function queue(id: string) {
+    if (set(id, true, QUEUED_LABEL)) changed()
+  }
+
   /** O elemento da anotação na rota atual: a ref que os marcadores reencontram (`rememberRef`). */
   function target(id: string): Element | null {
     if (store.get(id)?.pathname !== location.pathname) return null
@@ -125,6 +131,9 @@ export function createScanner(ui: UiHost, store: AnnotationStore, opts: { reques
     return s.badge.offsetWidth - s.label.clientWidth + s.label.scrollWidth
   }
 
+  /** MODO-04: no modo Markdown nada é desenhado; o estado (e o prazo de 10 min) continua. */
+  let hidden = false
+
   /** Lê posições agora e devolve as escritas (o tick junta as leituras antes das escritas). */
   function measure(): () => void {
     for (const id of [...scans.keys()]) if (!store.get(id)) stop(id) // anotação excluída
@@ -132,7 +141,7 @@ export function createScanner(ui: UiHost, store: AnnotationStore, opts: { reques
     const waitBoxes: BoxSpec[] = []
     const plan: Array<[Scan, string]> = []
     for (const [id, s] of scans) {
-      const r = target(id)?.getBoundingClientRect()
+      const r = hidden ? undefined : target(id)?.getBoundingClientRect() // escondido: sem leitura de layout
       const visible = r && (r.width > 0 || r.height > 0) && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth
       if (!r || !visible) {
         plan.push([s, 'hidden'])
@@ -167,6 +176,7 @@ export function createScanner(ui: UiHost, store: AnnotationStore, opts: { reques
   return {
     start,
     wait,
+    queue,
     stop,
     /** Desligar o PxA: o tick para junto, então as molduras saem aqui. */
     stopAll() {
@@ -175,6 +185,9 @@ export function createScanner(ui: UiHost, store: AnnotationStore, opts: { reques
       frames.clear()
       waitFrames.clear()
       if (had) changed()
+    },
+    setHidden(value: boolean) {
+      hidden = value
     },
     state(id: string): ScanState | undefined {
       const s = scans.get(id)

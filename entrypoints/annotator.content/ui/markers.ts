@@ -3,6 +3,11 @@ import { el } from './dom'
 import type { AnnotationStore } from '@/lib/store'
 import { resolveAnnotation } from '@/lib/resolve'
 import { CATEGORY_COLOR, categoryOf } from '@/lib/viewport'
+import { pixelIcon, RESOLVED_CHECK } from './icons'
+
+/** AJUS-01: check na cor do texto do marcador, sobre o verde da Resolvida. */
+const DONE_CHECK = RESOLVED_CHECK.map((row) => row.replace(/M/g, 'K'))
+const DONE_COLOR = '#3fbf5f'
 
 /** Marcador de anotação Resolvida fica esmaecido (RESO-02). */
 const RESOLVED_OPACITY = 0.45
@@ -17,9 +22,18 @@ interface MarkerNode {
   drawn: string
 }
 
-/** Marcadores numerados sobre os elementos anotados da rota atual (ANOT-05/08, PAIN-06, MARC-01/02). */
-export function createMarkers(ui: UiHost, store: AnnotationStore) {
+export interface MarkerDeps {
+  /** AJUS-01: clique no marcador verde de uma Resolvida (modo Claude MCP): mandar de novo com um ajuste. */
+  onResend?(id: string): void
+}
+
+/** MARC-03: mínimo de `left`/`top` do canto do elemento para o marcador (por fora, ~22px) não sair da tela. */
+export const MARKER_EDGE = 24
+
+/** Marcadores numerados sobre os elementos anotados da rota atual (ANOT-05/08, PAIN-06, MARC-01/02, AJUS-01). */
+export function createMarkers(ui: UiHost, store: AnnotationStore, deps: MarkerDeps = {}) {
   const markers = new Map<string, MarkerNode>()
+  let claudeMode = false
   let lastPathname = ''
   let lastRetry = -Infinity
 
@@ -40,6 +54,12 @@ export function createMarkers(ui: UiHost, store: AnnotationStore) {
       if (!m) {
         m = { node: el('div', { className: 'pxa-marker', textContent: String(a.number) }), drawn: '' }
         m.node.style.background = CATEGORY_COLOR[a.viewport.category] // MARC-01
+        m.node.dataset.id = a.id
+        m.node.addEventListener('click', (e) => {
+          if (!m!.node.classList.contains('pxa-marker--done')) return
+          e.stopPropagation()
+          deps.onResend?.(a.id)
+        })
         ui.layer.append(m.node)
         markers.set(a.id, m)
       }
@@ -53,9 +73,13 @@ export function createMarkers(ui: UiHost, store: AnnotationStore) {
         continue
       }
       const r = target.getBoundingClientRect()
-      // MARC-02 e RESO-02: o mais esmaecido vence.
-      const opacity = Math.min(a.viewport.category === current ? 1 : OTHER_CATEGORY_OPACITY, a.resolution ? RESOLVED_OPACITY : 1)
-      plan.push([m, `${r.left},${r.top},${opacity},${a.resolution ? 1 : 0}`])
+      // MARC-03: o marcador fica por fora do canto de cima à esquerda (CSS translate -100%); na borda da tela, entra.
+      const left = Math.max(r.left, MARKER_EDGE)
+      const top = Math.max(r.top, MARKER_EDGE)
+      // MARC-02 e RESO-02: o mais esmaecido vence. AJUS-01: no Claude MCP a Resolvida fica verde com check, sem esmaecer.
+      const done = claudeMode && !!a.resolution
+      const opacity = Math.min(a.viewport.category === current ? 1 : OTHER_CATEGORY_OPACITY, a.resolution && !done ? RESOLVED_OPACITY : 1)
+      plan.push([m, `${left},${top},${opacity},${a.resolution ? 1 : 0},${done ? 1 : 0},${a.number},${a.viewport.category}`])
     }
     for (const [id, m] of markers) {
       if (!seen.has(id)) {
@@ -72,9 +96,16 @@ export function createMarkers(ui: UiHost, store: AnnotationStore) {
           m.node.style.display = 'none'
           continue
         }
-        const [left, top, opacity, resolved] = key.split(',')
-        Object.assign(m.node.style, { display: 'block', left: `${left}px`, top: `${top}px`, opacity })
+        const [left, top, opacity, resolved, done, number, category] = key.split(',')
+        Object.assign(m.node.style, { display: 'flex', left: `${left}px`, top: `${top}px`, opacity })
         m.node.classList.toggle('pxa-marker--resolved', resolved === '1')
+        const isDone = done === '1'
+        if (m.node.classList.contains('pxa-marker--done') !== isDone || m.node.textContent !== number) {
+          m.node.classList.toggle('pxa-marker--done', isDone)
+          m.node.replaceChildren(...(isDone ? [pixelIcon(DONE_CHECK)] : []), number!)
+          m.node.style.background = isDone ? DONE_COLOR : CATEGORY_COLOR[category as keyof typeof CATEGORY_COLOR]
+          m.node.title = isDone ? `#${number} resolvida — clique para mandar de novo com um ajuste` : ''
+        }
       }
     }
   }
@@ -82,6 +113,10 @@ export function createMarkers(ui: UiHost, store: AnnotationStore) {
   return {
     measure,
     update: () => measure()(),
+    /** AJUS-01: só no Claude MCP a Resolvida vira o marcador verde clicável. */
+    setClaudeMode(on: boolean) {
+      claudeMode = on
+    },
     hideAll() {
       for (const m of markers.values()) {
         m.node.style.display = 'none'

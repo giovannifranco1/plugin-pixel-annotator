@@ -1,9 +1,9 @@
 import { isValidPort, MAX_PORT, MIN_PORT, normalizeOrigin } from '@/lib/bridge-protocol'
 import type { BridgeStatus, PairResult, ProbeResult, PxaMessage } from '@/lib/messages'
 import { toneOf } from '@/lib/bridge-client'
-import { defaultProfile, ERROR_WINDOWS, type ErrorWindowMs, type Profile, type SendMode, type ThemeId } from '@/lib/profile'
+import { defaultProfile, ERROR_WINDOWS, type ErrorWindowMs, type Profile, type ThemeId } from '@/lib/profile'
 import type { ProfileStorage } from '@/lib/profile-storage'
-import { isVariantCount, VARIANT_COUNTS } from '@/lib/types'
+import { DEFAULT_VARIANT_COUNTS, isVariantCount } from '@/lib/types'
 import { el } from '../annotator.content/ui/dom'
 import { pixelIcon } from '../annotator.content/ui/icons'
 import { MASCOT, MASCOT_PALETTE } from '../annotator.content/ui/mascot'
@@ -32,9 +32,10 @@ const noServerText = (port: number) => `Nenhum servidor PxA respondeu na porta $
 const pairErrorText = (reason: string, port: number) =>
   reason === 'no-server' ? noServerText(port) : (PAIR_ERRORS[reason] ?? 'Não deu para parear. Peça um novo código ao Claude.')
 
-/** Comando da sessão do Claude Code que recebe o canal do PxA (ENVI-01). */
-export const CHANNEL_COMMAND = 'claude --dangerously-load-development-channels server:pxa'
-const SEND_MODE_LABELS: Record<SendMode, string> = { copy: 'Copiar pedido', channel: 'Canal do Claude Code' }
+/** Comando do Claude Code que gera o código de pareamento (prompt `connect` do pxa-mcp, CONE-06). */
+export const CONNECT_COMMAND = '/pxa:connect'
+/** INST-01: cadastro do servidor no Claude Code, uma vez, valendo em todos os projetos (pacote `pxa-mcp` do npm). */
+export const INSTALL_COMMAND = 'claude mcp add pxa --scope user -- npx -y pxa-mcp'
 
 const WINDOW_LABELS: Record<ErrorWindowMs, string> = { 30_000: '30 s', 60_000: '1 min', 300_000: '5 min' }
 const SITE_ERROR = 'Use uma origem como http://localhost:3000'
@@ -104,7 +105,35 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
   const reconnectBtn = el('button', { type: 'button', className: 'pxa-primary' }, 'Reconectar')
   reconnectBtn.addEventListener('click', () => void deps.send({ type: 'pxa:bridge-reconnect' }).catch(() => {}))
 
-  const pairIntro = el('p', {}, 'Peça ao Claude: “conecta no PxA”. Ele vai te mostrar um código.')
+  // CONE-05: uma instrução só, e só enquanto não pareado (some com o pairBox); o resto fica no ? (MODO-05).
+  // Uma ideia por bloco (`.pxa-tip-line`): o texto corrido era difícil de entender.
+  const CONNECT_HELP = [
+    'O /pxa:connect mostra um código: cole aqui embaixo e clique em Parear.',
+    'Depois, no Painel, escolha o modo Claude MCP: Enviar pro Claude manda as anotações direto para essa sessão do Claude Code.',
+    'Ficou esperando aprovação? No Claude Code, abra /config e deixe "Messages from your other sessions" em accept.',
+    'Não chegou nada? Use Copiar pedido no aviso e cole no Claude.',
+    'Usa outra porta? Digite /pxa:connect 7400 (por exemplo) e coloque o mesmo número em Porta.',
+  ]
+  // Tooltip próprio: o `title` nativo demora e não aparecia na janela de Configurações do Painel.
+  const help = el('span', { className: 'pxa-help', tabIndex: 0, textContent: '?' })
+  help.setAttribute('aria-label', 'Ajuda: como conectar ao Claude Code')
+  help.setAttribute('aria-describedby', 'pxa-channel-tip')
+  // O espaço entre os blocos mantém as frases separadas para o leitor de tela.
+  const tip = el('span', { className: 'pxa-tip', id: 'pxa-channel-tip' }, ...CONNECT_HELP.flatMap((t, i) => [...(i ? [' '] : []), el('span', { className: 'pxa-tip-line' }, t)]))
+  tip.setAttribute('role', 'tooltip')
+  // INST-01: antes do /pxa:connect, o cadastro do servidor (uma vez), com Copiar.
+  const copyInstall = el('button', { type: 'button', textContent: 'Copiar', title: 'Copiar o comando para colar no terminal' })
+  copyInstall.addEventListener('click', () => {
+    void navigator.clipboard?.writeText(INSTALL_COMMAND).then(
+      () => { copyInstall.textContent = 'Copiado' },
+      () => { copyInstall.textContent = 'Copie à mão' },
+    )
+  })
+  const installIntro = el('div', { className: 'pxa-install' },
+    el('p', { textContent: '1. No terminal, cadastre o servidor do PxA no Claude Code (uma vez só):' }),
+    el('div', { className: 'pxa-row' }, el('code', { className: 'pxa-install-cmd' }, INSTALL_COMMAND), copyInstall),
+  )
+  const pairIntro = el('p', { className: 'pxa-connect' }, '2. Abra o Claude Code e digite: ', el('span', { className: 'pxa-nowrap' }, el('code', {}, CONNECT_COMMAND), ' ', help, tip))
   const codeInput = el('input', { type: 'text', className: 'pxa-code', placeholder: 'PXA-XXXX', autocomplete: 'off', spellcheck: false })
   codeInput.addEventListener('input', () => {
     const at = codeInput.selectionStart
@@ -114,12 +143,12 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
   const pairBtn = el('button', { type: 'submit', className: 'pxa-primary' }, 'Parear')
   const pairError = el('p', { className: 'pxa-error' })
   pairError.setAttribute('role', 'alert')
-  const pairForm = el('form', { className: 'pxa-row' }, el('label', { className: 'pxa-grow' }, 'Código', codeInput), pairBtn)
+  const pairForm = el('form', { className: 'pxa-row' }, el('label', { className: 'pxa-grow' }, el('span', { className: 'pxa-field-label' }, 'Código'), codeInput), pairBtn)
   pairForm.addEventListener('submit', (ev) => {
     ev.preventDefault()
     void pair()
   })
-  const pairBox = el('div', {}, pairIntro, pairForm, pairError)
+  const pairBox = el('div', {}, installIntro, pairIntro, pairForm, pairError)
 
   async function pair() {
     const code = codeInput.value.trim().toUpperCase()
@@ -167,43 +196,14 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
   const disconnectBtn = el('button', { type: 'button' }, 'Desconectar')
   disconnectBtn.addEventListener('click', () => void deps.send({ type: 'pxa:bridge-disconnect' }).then(refreshStatus, () => {}))
 
-  // ENVI-01: o que o botão "Mandar pro Claude" do Painel faz.
-  const sendModeName = `pxa-send-mode-${Math.random().toString(36).slice(2)}`
-  const sendModeInputs = (Object.keys(SEND_MODE_LABELS) as SendMode[]).map((mode) => {
-    const input = el('input', { type: 'radio', name: sendModeName, value: mode })
-    input.addEventListener('change', () => {
-      if (input.checked) void save((p) => (p.sendMode === mode ? p : { ...p, sendMode: mode }))
-    })
-    return { mode, input, label: el('label', {}, input, SEND_MODE_LABELS[mode]) }
-  })
-  const sendModeGroup = el('div', { className: 'pxa-radios' }, ...sendModeInputs.map((r) => r.label))
-  sendModeGroup.setAttribute('role', 'radiogroup')
-  sendModeGroup.setAttribute('aria-label', 'Modo de envio')
-  const sendMode = el(
-    'div',
-    {},
-    el('h3', {}, 'Modo de envio'),
-    sendModeGroup,
-    el('p', { className: 'pxa-muted' }, 'Copiar pedido: o botão copia um pedido pronto para colar no Claude Code. Funciona sempre, até sem a Ponte.'),
-    el(
-      'p',
-      { className: 'pxa-muted' },
-      'Canal do Claude Code: o pedido vai direto para a sessão, que começa a trabalhar sozinha. É prévia de pesquisa do Claude Code: ' +
-        'abra a sessão com o comando abaixo (ele mostra um aviso em tela cheia). Em org Team/Enterprise, um Owner precisa ativar Channels. ' +
-        'Sem o canal a mensagem some sem aviso.',
-    ),
-    el('code', {}, CHANNEL_COMMAND),
-  )
-
   const connection = section(
     'Conexão MCP',
     statusBox,
     statusNote,
     el('div', { className: 'pxa-row' }, reconnectBtn),
     pairBox,
-    el('div', { className: 'pxa-row' }, el('label', { className: 'pxa-field' }, 'Porta', portInput), probeBtn, disconnectBtn, probeResult),
+    el('div', { className: 'pxa-row' }, el('label', { className: 'pxa-field' }, el('span', { className: 'pxa-field-label' }, 'Porta'), portInput), probeBtn, disconnectBtn, probeResult),
     portError,
-    sendMode,
   )
   const reconnectRow = reconnectBtn.parentElement!
 
@@ -211,15 +211,16 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
   const highlight = checkbox('Destacar elemento', (on) => void save((p) => ({ ...p, claude: { ...p.claude, highlight: on } })))
   const resolve = checkbox('Resolver anotações', (on) => void save((p) => ({ ...p, claude: { ...p.claude, resolve: on } })))
   const preview = checkbox('Pré-visualizar CSS', (on) => void save((p) => ({ ...p, claude: { ...p.claude, preview: on } })))
-  // QTDE-02/VARV-01: a quantidade de variantes que o Claude propõe (o editor de nota não tem seletor).
-  const variantsSelect = el('select', {}, ...VARIANT_COUNTS.map((n) => el('option', { value: String(n) }, String(n))))
+  // QTDE-02/GERA-01: quantas variantes o Claude propõe nas anotações com "Gerar variantes" ligado.
+  const variantsSelect = el('select', {}, ...DEFAULT_VARIANT_COUNTS.map((n) => el('option', { value: String(n) }, String(n))))
   variantsSelect.addEventListener('change', () => {
     const n = Number(variantsSelect.value)
     if (isVariantCount(n)) void save((p) => ({ ...p, claude: { ...p.claude, variants: n } }))
   })
   const claude = section(
     'Claude pode…',
-    el('div', { className: 'pxa-checks' }, highlight.label, resolve.label, preview.label),
+    // Uma permissão por linha (pedido do dev).
+    el('div', { className: 'pxa-checks pxa-checks--stack' }, highlight.label, resolve.label, preview.label),
     el('div', { className: 'pxa-row' }, el('label', { className: 'pxa-field' }, 'Variantes padrão', variantsSelect)),
   )
 
@@ -294,7 +295,6 @@ export function createOptionsUi(root: HTMLElement, deps: OptionsDeps) {
     resolve.input.checked = p.claude.resolve
     preview.input.checked = p.claude.preview
     variantsSelect.value = String(p.claude.variants)
-    for (const r of sendModeInputs) r.input.checked = r.mode === p.sendMode
     shot.input.checked = p.capture.shot
     css.input.checked = p.capture.css
     errors.input.checked = p.capture.errors

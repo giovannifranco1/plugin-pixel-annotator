@@ -27,24 +27,70 @@ const defaultFactory: AudioFactory = () => {
   return Ctor ? new Ctor() : undefined
 }
 
+/** SOM-05: com o contexto "running", o relógio de áudio tem que andar; parado por mais que isso, a saída travou. */
+const STALL_CHECK_MS = 2000
+
+export interface SoundOptions {
+  /** Relógio de parede (ms); injetável nos testes. */
+  now?: () => number
+  /** SOM-05: a página já teve gesto do dev? Antes disso o contexto nasceria bloqueado pelo autoplay. */
+  activated?: () => boolean
+}
+
+const defaultActivated = () => (globalThis.navigator as { userActivation?: { hasBeenActive: boolean } } | undefined)?.userActivation?.hasBeenActive ?? true
+
 /**
- * Sintetiza com Web Audio, sem arquivos (SOM-03). O contexto nasce no primeiro som, que sempre vem de um
- * gesto do dev. Navegador ou CSP bloqueando: silêncio, nunca erro (SOM-04).
+ * Sintetiza com Web Audio, sem arquivos (SOM-03). Navegador ou CSP bloqueando: silêncio, nunca erro (SOM-04).
+ * SOM-05: o contexto não é eterno. Trocar a saída de áudio, o Mac dormir ou a aba congelar pode fechar,
+ * interromper ou travar o relógio dele; antes o som sumia até recarregar a página. Agora, fechado, travado ou
+ * com `resume()` recusado, ele é descartado e o próximo som cria outro. Antes do primeiro gesto do dev nada é
+ * criado (o "quest" de uma Resolvida logo depois do reload nasceria bloqueado).
  */
-export function createSound(factory: AudioFactory = defaultFactory) {
+export function createSound(factory: AudioFactory = defaultFactory, opts: SoundOptions = {}) {
+  const now = opts.now ?? (() => performance.now())
+  const activated = opts.activated ?? defaultActivated
   let ctx: AudioContext | undefined
   let failed = false
   let busyUntil = 0 // um som depois do outro, sem sobrepor
+  let seen: { wall: number; audio: number } | undefined // última vez que o contexto estava "running"
+
+  function drop(old: AudioContext) {
+    if (ctx !== old) return
+    ctx = undefined
+    seen = undefined
+    busyUntil = 0
+    void old.close?.().catch(() => {})
+  }
+
+  function stalled(c: AudioContext): boolean {
+    if (c.state !== 'running' || !seen) return false
+    const wall = now() - seen.wall
+    return wall > STALL_CHECK_MS && (c.currentTime - seen.audio) * 1000 < wall / 2
+  }
+
+  /** Contexto pronto para tocar, ou undefined (sem gesto ainda, ou Web Audio indisponível). */
+  function context(): AudioContext | undefined {
+    if (ctx && (ctx.state === 'closed' || stalled(ctx))) drop(ctx)
+    if (!ctx) {
+      if (!activated()) return undefined
+      ctx = factory()
+      if (!ctx) {
+        failed = true
+        return undefined
+      }
+    }
+    const c = ctx
+    if (c.state !== 'running') void c.resume().catch(() => drop(c)) // suspended ou interrupted
+    seen = c.state === 'running' ? { wall: now(), audio: c.currentTime } : undefined
+    return c
+  }
+
   return {
     play(name: SoundName): void {
       if (failed) return
       try {
-        ctx ??= factory()
-        if (!ctx) {
-          failed = true
-          return
-        }
-        if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
+        const ctx = context()
+        if (!ctx) return
         let t = Math.max(ctx.currentTime, busyUntil)
         for (const note of SOUNDS[name]) {
           const osc = ctx.createOscillator()

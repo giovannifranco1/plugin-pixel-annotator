@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { fakeBrowser } from 'wxt/testing/fake-browser'
 import { createOptionsUi, PAIR_ERRORS } from '@/entrypoints/options/options-ui'
+import { SETTINGS_CSS } from '@/entrypoints/annotator.content/ui/settings-styles'
 import type { BridgeStatus, PxaMessage } from '@/lib/messages'
 import { defaultProfile, PROFILE_KEY, type Profile } from '@/lib/profile'
 import { createProfileStorage } from '@/lib/profile-storage'
@@ -67,7 +68,7 @@ describe('options-ui', () => {
     expect(root.textContent).not.toMatch(/settings/i)
     expect(q('[data-pxa-status]').getAttribute('aria-live')).toBe('polite')
     expect(statusText()).toContain('Não pareado')
-    expect(root.textContent).toContain('Peça ao Claude: “conecta no PxA”. Ele vai te mostrar um código.')
+    expect(root.textContent).toContain('Abra o Claude Code e digite: /pxa:connect')
     expect(labeled('Porta').value).toBe('7357')
   })
 
@@ -206,7 +207,7 @@ describe('options-ui', () => {
       box.dispatchEvent(new Event('change'))
     }
     toggle('Destacar elemento')
-    await expect.poll(async () => (await stored()).claude).toEqual({ highlight: false, resolve: true, preview: true, variants: 1 })
+    await expect.poll(async () => (await stored()).claude).toEqual({ highlight: false, resolve: true, preview: true, variants: 4 })
     toggle('Print')
     toggle('Erros do console')
     await expect.poll(async () => (await stored()).capture).toEqual({ shot: false, css: true, errors: false, errorWindowMs: 60_000 })
@@ -229,12 +230,12 @@ describe('options-ui', () => {
     await expect.poll(async () => (await stored()).claude.preview).toBe(false)
   })
 
-  test('QTDE-02 Variantes padrão (1–4) em "Claude pode…" grava no Perfil e acompanha outra aba', async () => {
+  test('QTDE-02/GERA-01 Variantes padrão (2–4) em "Claude pode…" grava no Perfil e acompanha outra aba', async () => {
     await mount()
     const select = labeled('Variantes padrão')
     expect(select.closest('section')!.querySelector('h2')!.textContent).toBe('Claude pode…')
-    expect([...select.options].map((o) => o.textContent)).toEqual(['1', '2', '3', '4'])
-    expect(select.value).toBe('1')
+    expect([...select.options].map((o) => o.textContent)).toEqual(['2', '3', '4'])
+    expect(select.value).toBe('4')
     select.value = '3'
     select.dispatchEvent(new Event('change'))
     await expect.poll(async () => (await stored()).claude.variants).toBe(3)
@@ -297,18 +298,63 @@ describe('options-ui', () => {
     expect(port.value).toBe('9')
   })
 
-  test('ENVI-01 Conexão MCP tem Modo de envio: Copiar pedido (padrão) ou Canal do Claude Code, com o comando; grava no Perfil', async () => {
+  test('CONE-05 conectado: a instrução de pareamento some', async () => {
+    await mount({ state: 'connected' })
+    const intro = root.querySelector<HTMLElement>('.pxa-connect')!
+    expect(intro.closest('[hidden]')).not.toBeNull()
+    expect(root.querySelector('.pxa-install')!.closest('[hidden]')).not.toBeNull()
+  })
+
+  test('INST-01 sem pareamento: passo 1 mostra o comando de instalação do pacote pxa-mcp, com Copiar', async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await mount()
+    const install = root.querySelector<HTMLElement>('.pxa-install')!
+    expect(install.textContent).toContain('1. No terminal, cadastre o servidor do PxA no Claude Code (uma vez só):')
+    expect(install.querySelector('code')!.textContent).toBe('claude mcp add pxa --scope user -- npx -y pxa-mcp')
+    const copy = [...install.querySelectorAll('button')].find((b) => b.textContent === 'Copiar')!
+    copy.click()
+    await vi.waitFor(() => expect(copy.textContent).toBe('Copiado'))
+    expect(writeText).toHaveBeenCalledWith('claude mcp add pxa --scope user -- npx -y pxa-mcp')
+  })
+
+  test('MODO-05/CONE-05 Conexão MCP não tem mais Modo de envio; uma instrução só, /pxa:connect, com o resto no ?', async () => {
     await mount()
     const section = root.querySelector('section[aria-labelledby="pxa-sec-conexaomcp"]')!
-    const group = section.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Modo de envio"]')!
-    expect(group).not.toBeNull()
-    const radios = [...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')]
-    const label = (r: HTMLInputElement) => r.closest('label')!.textContent!.trim()
-    expect(radios.map(label)).toEqual(['Copiar pedido', 'Canal do Claude Code'])
-    expect(radios[0]!.checked).toBe(true)
-    expect(section.querySelector('code')!.textContent).toBe('claude --dangerously-load-development-channels server:pxa')
-    expect(section.textContent).toContain('prévia de pesquisa')
-    radios[1]!.click()
-    await vi.waitFor(async () => expect((await stored()).sendMode).toBe('channel'))
+    expect(section.querySelector('[aria-label="Modo de envio"]')).toBeNull()
+    expect(section.textContent).not.toContain('Modo de envio')
+    const intro = section.querySelector<HTMLElement>('.pxa-connect')!
+    expect(intro.querySelector('code')!.textContent).toBe('/pxa:connect')
+    expect(section.querySelector('h3')).toBeNull()
+    const tipless = intro.cloneNode(true) as HTMLElement
+    tipless.querySelector('.pxa-tip')!.remove()
+    expect(tipless.textContent).toBe('2. Abra o Claude Code e digite: /pxa:connect ?')
+    // Texto longo no tooltip (pedido do dev): na tela, só a instrução e o ícone de ajuda.
+    const help = section.querySelector<HTMLElement>('.pxa-help')!
+    expect(help.tabIndex).toBe(0)
+    // Tooltip próprio (o `title` nativo demora e não aparecia na janela do Painel): `role=tooltip`, ligado por aria-describedby.
+    expect(help.hasAttribute('title')).toBe(false)
+    const tip = section.querySelector<HTMLElement>(`#${help.getAttribute('aria-describedby')}`)!
+    expect(tip.getAttribute('role')).toBe('tooltip')
+    expect(tip.textContent).toContain('Copiar pedido')
+    expect(tip.textContent).toContain('Claude MCP')
+    expect(tip.textContent).toContain('/pxa:connect 7400')
+    expect(tip.textContent).not.toContain('dangerously')
+    expect(tip.textContent).toContain('Messages from your other sessions')
+    expect(tip.querySelectorAll('.pxa-tip-line')).toHaveLength(5) // uma ideia por bloco
+    expect(SETTINGS_CSS).toMatch(/\.pxa-page \.pxa-tip-line \{[^}]*display: block/)
+    expect(help.getAttribute('aria-label')).toBe('Ajuda: como conectar ao Claude Code')
+    // Escondido até passar o mouse ou focar o ?.
+    expect(SETTINGS_CSS).toMatch(/\.pxa-page \.pxa-tip \{[^}]*display: none/)
+    expect(SETTINGS_CSS).toMatch(/\.pxa-help:hover \+ \.pxa-tip, \.pxa-page \.pxa-help:focus-visible \+ \.pxa-tip \{[^}]*display: block/)
+  })
+
+  test('CONF-02 Claude pode…: uma permissão por linha', async () => {
+    await mount()
+    const checks = root.querySelector('section[aria-labelledby="pxa-sec-claudepode"] .pxa-checks')!
+    expect(checks.classList.contains('pxa-checks--stack')).toBe(true)
+    expect(checks.querySelectorAll('input[type="checkbox"]')).toHaveLength(3)
+    expect(SETTINGS_CSS).toMatch(/\.pxa-checks--stack \{[^}]*flex-direction: column/)
   })
 })
+

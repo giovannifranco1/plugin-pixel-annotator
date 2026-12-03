@@ -139,43 +139,82 @@ export const RESOLVED_CHECK = [
   '............',
 ]
 
-// Mandar pro Claude (ENVI-02): seta pixel com miolo rosa.
+// Gerar variantes (GERA-01): brilho rosa, estrela grande e pequena de quatro pontas. Só aparece na linha da anotação quando ligado.
+export const SPARKLE = [
+  '....P.......',
+  '....P.......',
+  '....P.......',
+  '...PPP......',
+  'PPPPPPPPP...',
+  '...PPP......',
+  '....P.......',
+  '....P....P..',
+  '....P...PPP.',
+  '.......PPPPP',
+  '........PPP.',
+  '.........P..',
+]
+
+// Mandar pro Claude (GERA-02): ponta de seta cheia com entalhe atrás (➤), na cor do texto do botão.
 export const SEND = [
-  '............',
-  '......K.....',
-  '......KK....',
-  '......KPK...',
-  '.KKKKKKPPK..',
-  '.KPPPPPPPPK.',
-  '.KPPPPPPPPK.',
-  '.KKKKKKPPK..',
-  '......KPK...',
-  '......KK....',
-  '......K.....',
-  '............',
-]
-
-// Indicador da Ponte no cabeçalho (CONX-01): tomada com o miolo `S` na cor do estado.
-export const PLUG = [
-  '...K....K...',
-  '...K....K...',
+  'KK..........',
+  'KKKK........',
+  '.KKKKK......',
+  '.KKKKKKK....',
   '..KKKKKKKK..',
-  '..KSSSSSSK..',
-  '..KSSSSSSK..',
-  '..KSSSSSSK..',
-  '...KSSSSK...',
-  '....KSSK....',
-  '.....KK.....',
-  '.....KK.....',
-  '.....KK.....',
+  '..KKKKKKKKKK',
+  '..KKKKKKKKKK',
+  '..KKKKKKKK..',
+  '.KKKKKKK....',
+  '.KKKKK......',
+  'KKKK........',
+  'KK..........',
+]
+
+// Pedir um ajuste numa Resolvida (AJUS-05): balão de fala com +, na cor do texto do botão.
+export const COMMENT_PLUS = [
+  '............',
+  '............',
+  'KKKKKKKKKKK.',
+  'K.........K.',
+  'K....K....K.',
+  'K...KKK...K.',
+  'K....K....K.',
+  'K.........K.',
+  'KKKKKKKKKKK.',
+  '.KK.........',
+  '.K..........',
   '............',
 ]
 
-/** Cor do miolo da tomada por estado: claras, para o cabeçalho escuro dos dois temas. */
-export const PLUG_TONES = { ok: '#3fbf5f', wait: '#f2c94c', alert: '#ff5a5a' } as const
+// Copiar uma anotação (COPI-01): prancheta com o prendedor em cima, na cor do texto do botão.
+export const CLIPBOARD = [
+  '....KKKK....',
+  '.KKKK..KKKK.',
+  '.K.KKKKKK.K.',
+  '.K........K.',
+  '.K.KKKKKK.K.',
+  '.K........K.',
+  '.K.KKKKKK.K.',
+  '.K........K.',
+  '.K.KKKK...K.',
+  '.K........K.',
+  '.K........K.',
+  '.KKKKKKKKKK.',
+]
 
-/** Paleta da tomada no tom do estado (o contorno segue a cor do texto do cabeçalho). */
-export const plugPalette = (tone: keyof typeof PLUG_TONES): Record<string, string> => ({ ...PALETTE, S: PLUG_TONES[tone] })
+// Indicador da Ponte (MODO-07): o mascote do Claude Code, da arte do terminal (`▐▛███▜▌ / ▝▜█████▛▘ / ▘▘ ▝▝`).
+// No terminal o caractere é mais alto que largo: cada quadrante vale 1×2, então cada linha entra duas vezes.
+export const CLAUDE_MASCOT = [
+  '...CCCCCCCCCCCC...',
+  '...CC.CCCCCC.CC...',
+  '.CCCCCCCCCCCCCCCC.',
+  '...CCCCCCCCCCCC...',
+  '....C.C....C.C....',
+].flatMap((row) => [row, row])
+
+/** Laranja do Claude; os olhos são vazados (mostram o fundo do cabeçalho). */
+export const CLAUDE_PALETTE: Record<string, string> = { C: '#d97757' }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 

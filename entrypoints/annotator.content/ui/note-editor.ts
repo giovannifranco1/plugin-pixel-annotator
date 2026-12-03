@@ -1,15 +1,20 @@
 import type { UiHost } from './host'
 import { el } from './dom'
+import { pixelIcon, SPARKLE } from './icons'
 import type { PageError } from '@/lib/types'
 import { errorCountLabel, errorText } from '@/lib/error-log'
 
 export interface EditorOptions {
   anchor: DOMRect
   initial?: string
+  /** AJUS-01: texto de apoio no campo vazio (padrão "O que ajustar aqui?"). */
+  placeholder?: string
   /** Erros de console/rede do momento (ERRO-04); a Promise é o pedido ao probe em andamento. */
   errors?: readonly PageError[] | Promise<readonly PageError[]>
-  /** `errors` = os que sobraram, só quando a opção `errors` foi passada. */
-  onSave(note: string, errors?: PageError[]): void
+  /** GERA-03: com a opção, o brilho no canto do campo liga/desliga "Gerar variantes" (só no modo Claude MCP). */
+  variants?: { on: boolean }
+  /** `errors` = os que sobraram, só quando a opção `errors` foi passada; `variants` só quando a opção `variants` foi passada. */
+  onSave(note: string, errors?: PageError[], variants?: boolean): void
   onCancel(): void
 }
 
@@ -40,14 +45,27 @@ const EDITOR_H = 130
 
 /** Campo de nota junto ao elemento. Enter salva, Shift+Enter quebra linha, Esc cancela (ANOT-05/06, PAIN-03). */
 export function openNoteEditor(ui: UiHost, opts: EditorOptions): { close(): void } {
-  const ta = el('textarea', { value: opts.initial ?? '', rows: 3, placeholder: 'O que ajustar aqui?' })
+  const ta = el('textarea', { value: opts.initial ?? '', rows: 3, placeholder: opts.placeholder ?? 'O que ajustar aqui?' })
   ta.setAttribute('aria-label', 'Nota da anotação')
   const cancel = el('button', { type: 'button', textContent: 'Cancelar' })
   const hint = el('span', { className: 'pxa-hint', textContent: 'Enter salva · Esc cancela' })
+  // GERA-03: brilho no canto superior direito do campo; ligado (rosa), a anotação salva pedindo variantes.
+  let wants = opts.variants?.on ?? false
+  const gen = opts.variants ? el('button', { type: 'button', className: 'pxa-icon pxa-note-gen' }, pixelIcon(SPARKLE)) : null
+  const paintGen = () => {
+    if (!gen) return
+    gen.setAttribute('aria-pressed', String(wants))
+    gen.title = wants ? 'Gera variantes ao mandar pro Claude — clique para desligar' : 'Gerar variantes ao mandar pro Claude'
+  }
+  if (gen) {
+    gen.setAttribute('aria-label', 'Gerar variantes')
+    gen.addEventListener('click', () => { wants = !wants; paintGen(); ta.focus() })
+    paintGen()
+  }
   const form = el(
     'form',
     { className: 'pxa-editor' },
-    ta,
+    el('div', { className: gen ? 'pxa-note-field pxa-note-field--gen' : 'pxa-note-field' }, ta, ...(gen ? [gen] : [])),
     hint,
     cancel,
     el('button', { type: 'submit', textContent: 'Salvar' }),
@@ -79,7 +97,9 @@ export function openNoteEditor(ui: UiHost, opts: EditorOptions): { close(): void
     const finish = () => {
       if (closed) return // cancelado enquanto esperava o probe
       close()
-      opts.onSave(note, opts.errors === undefined ? undefined : errors.get())
+      const kept = opts.errors === undefined ? undefined : errors.get()
+      if (opts.variants) opts.onSave(note, kept, wants)
+      else opts.onSave(note, kept)
     }
     if (!pending) return finish()
     saving = true
