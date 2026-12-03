@@ -2,14 +2,14 @@
 
 | Comando | O que roda |
 |---|---|
-| `npm test` | Unit (Vitest + happy-dom; `tests/unit/mcp/` em ambiente node): 67 arquivos, 739 testes |
-| `npm run test:e2e` | `wxt build --mode e2e` + `build:mcp` + Playwright no Chromium: 75 testes |
+| `npm test` | Unit (Vitest + happy-dom; `tests/unit/mcp/` em ambiente node): 71 arquivos, 835 testes |
+| `npm run test:e2e` | `wxt build --mode e2e` + `build:mcp` + Playwright no Chromium: 84 testes |
 | `npm run compile` | `tsc --noEmit` (inclui os testes) |
 | `npm run screenshots` | Regera os prints do README (`media/`) com a página `demo.html`; não é teste |
-| `npm run check:manifest` | Builds de produção: MV3, só `activeTab` + `scripting` + `storage` (Q-01), sem host permissions nem content scripts (PLAT-01), CSP sem `upgrade-insecure-requests`, Chrome ≥ 116, `options_ui` em aba |
+| `npm run check:manifest` | Builds de produção: MV3, só `activeTab` + `scripting` + `storage` (Q-01) + `alarms` (VIVO-01), sem host permissions nem content scripts (PLAT-01), CSP sem `upgrade-insecure-requests`, Chrome ≥ 116, `options_ui` em aba |
 | `npm run build:mcp` | Build do Servidor PxA (`packages/pxa-mcp/dist/index.mjs`) |
 
-**Gate full** (antes de commit): `npm run compile && npm test && npm run build && npm run build:firefox && npm run check:manifest && npm run test:e2e`. Com vários worktrees rodando ao mesmo tempo, cada um usa a sua porta: `PXA_E2E_PORT=5176 npm run test:e2e`.
+**Gate full** (antes de commit; se o dev estiver com o Yab aberto, trocar `npm run build` por `npm run build:e2e`, porque o Yab sincroniza `.output/chrome-mv3`): `npm run compile && npm test && npm run build && npm run build:firefox && npm run check:manifest && npm run test:e2e`. Com vários worktrees rodando ao mesmo tempo, cada um usa a sua porta: `PXA_E2E_PORT=5176 npm run test:e2e`.
 
 ## Padrões
 

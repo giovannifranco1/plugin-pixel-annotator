@@ -106,6 +106,7 @@ Quando o dev front pede ajuste visual ao Claude, gasta tempo descrevendo qual el
 2. QUANDO o dev clica num item do painel ENTÃO o sistema DEVE rolar até o elemento e destacá-lo; se o elemento for considerado não encontrado (Regra de resolução do elemento), DEVE informar "elemento não encontrado nesta tela". (PAIN-02)
 3. QUANDO o dev edita a nota de um item e confirma ENTÃO o sistema DEVE atualizar a nota sem recapturar o contexto. (PAIN-03)
 4. QUANDO o dev exclui um item ENTÃO o sistema DEVE removê-lo e remover o marcador; a numeração das anotações restantes NÃO muda. (PAIN-04)
+   - Revisão 2026-12-03 (pedido do dev): **Limpar tudo** zera a numeração; a próxima anotação volta a ser a #1 (o contador gravado no site também volta a 1). Excluir uma só continua sem renumerar. (NUMB-01)
 5. QUANDO não há anotações ENTÃO o painel DEVE mostrar estado vazio com instrução de uso e botões de export desabilitados. (PAIN-05)
 6. QUANDO o dev navega para outra rota numa SPA (sem reload) ENTÃO o sistema DEVE manter todas as anotações no painel e exibir marcadores apenas das anotações cujo `pathname` é igual ao atual (query string e hash são ignorados nessa comparação). (PAIN-06)
 
@@ -156,6 +157,7 @@ Quando o dev front pede ajuste visual ao Claude, gasta tempo descrevendo qual el
 
 1. QUANDO um marcador é exibido ENTÃO DEVE ter cor por categoria: mobile verde, tablet amarelo, desktop azul. (MARC-01)
 2. QUANDO a categoria de tela atual difere da categoria da anotação ENTÃO o marcador DEVE ficar com 35% de opacidade. (MARC-02)
+3. Revisão 2026-12-03 (pedido do dev: em elemento pequeno o número ficava na frente): o marcador fica **por fora** do canto de cima à esquerda do elemento (só 2px de sobra) e, perto da borda da tela, é empurrado para dentro (mínimo de 24px, `MARKER_EDGE`). (MARC-03)
 
 ---
 

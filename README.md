@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Firefox-%E2%89%A5_128-FF7139?logo=firefoxbrowser&logoColor=fff" alt="Firefox 128 ou mais novo">
   <img src="https://img.shields.io/badge/Manifest-V3-1a1226" alt="Manifest V3">
   <a href="https://github.com/giovannifranco1/plugin-pixel-annotator/releases/latest"><img src="https://img.shields.io/github/v/release/giovannifranco1/plugin-pixel-annotator?label=version" alt="Última versão"></a>
-  <img src="https://img.shields.io/badge/permissões-activeTab_%2B_scripting_%2B_storage-ff3e7f" alt="Permissões: activeTab, scripting e storage">
+  <img src="https://img.shields.io/badge/permissões-activeTab_%2B_scripting_%2B_storage_%2B_alarms-ff3e7f" alt="Permissões: activeTab, scripting, storage e alarms">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="Licença: MIT">
 </p>
 
@@ -94,7 +94,7 @@ As releases saem sozinhas: o workflow `.github/workflows/release.yml` roda a cad
 
 4. Repita em quantos elementos quiser, inclusive em outras larguras. Abra o modo responsivo do DevTools (`Cmd+Shift+M` / `Ctrl+Shift+M`) e cada anotação guarda a largura em que foi feita.
 5. Exporte:
-   - **Copiar markdown:** o resumo compacto vai para a área de transferência. É só colar no Claude Code.
+   - **Copiar markdown:** o resumo compacto vai para a área de transferência. É só colar no Claude Code. O botão de prancheta em cada anotação copia só ela.
    - **Exportar .zip** (menu de ações ⋮ no cabeçalho do painel): `feedback.md` completo com os prints em `shots/` e o `pxa.json`, que outro PxA consegue importar. Descompacte na pasta do projeto e peça *"resolve o feedback.md"*.
 6. Clique no ícone de novo para sair. As anotações ficam guardadas enquanto a aba estiver aberta.
 
@@ -131,7 +131,7 @@ O **Raio-X** são as duas primeiras opções do menu de ações (⋮, no cabeça
 - **Diversão (tudo opcional, nada bloqueia o fluxo):**
   - **Mascote:** um alfinete pixel no cabeçalho do painel que fica feliz quando você anota, leva susto em anotação mobile, faz festa ao exportar e dorme depois de 60s parado. Com *reduzir movimento* ligado no sistema, ele só troca de quadro.
   - **Sons 8-bit:** desligados por padrão; ligue no alto-falante do painel. Gerados na hora com Web Audio, sem arquivos.
-  - **Temas:** Padrão (claro, rosa) e Noite (escuro), no seletor do painel. As cores dos marcadores (mobile/tablet/desktop) não mudam.
+  - **Temas:** Padrão (claro, rosa) e Noite (escuro), em Configurações. As cores dos marcadores (mobile/tablet/desktop) não mudam.
   - **Segredo:** com o modo ligado, tente o Konami code. 🎮
 - **Nada se perde no refresh:** as anotações (com os prints) ficam salvas no próprio site. Recarregue, navegue ou feche o navegador: ao clicar no ícone de novo, tudo volta. Elas só saem com **Limpar tudo** ou excluindo uma a uma.
 - **Erros do console junto da nota:** ao clicar para anotar, o PxA pega os erros de console e as falhas de rede do último minuto (`console.error`, exceções, promises rejeitadas, `fetch`/XHR com status ≥ 400 ou sem resposta). O editor mostra a lista e você remove o que não tem a ver antes de salvar. No painel o item ganha o selo `⚠ N`.
@@ -139,12 +139,23 @@ O **Raio-X** são as duas primeiras opções do menu de ações (⋮, no cabeça
 
 ## Ligar ao Claude Code (MCP)
 
-Além do `.zip` e do markdown, o PxA pode se ligar direto ao Claude Code por um servidor MCP local: o Claude lista e lê suas anotações (com o print), aponta um elemento na sua tela para você confirmar e marca anotações como Resolvidas. O pareamento é feito uma vez, em Configurações → Conexão MCP. Instalação, ferramentas e segurança estão em [`packages/pxa-mcp/README.md`](packages/pxa-mcp/README.md).
+Além do `.zip` e do markdown, o PxA pode se ligar direto ao Claude Code por um servidor MCP local: o Claude lista e lê suas anotações (com o print), aponta um elemento na sua tela para você confirmar e marca anotações como Resolvidas. Para usar:
 
-- **Prévia de CSS (`preview_css`):** o Claude aplica CSS ao vivo na sua página antes de mexer no código; você responde **Manter**, **Desfazer** ou **Ajustar…** (com um texto).
-- **Variantes (`propose_variants`):** o Claude propõe de 1 a 4 versões (A–D) para uma anotação. Alterne com as teclas `1`–`4` (`0` = original) e clique em **Escolher**, **Nenhuma** ou **Misturar…** (texto com o que juntar). Quantas variantes você quer fica em Configurações → Claude pode… → **Variantes padrão** (1–4).
-- A Prévia é só visual: fica na página até recarregar ou até **Remover prévia** no Painel, que mostra o selo **Prévia** enquanto ela existir. As rodadas de variantes ficam na anotação e saem no `feedback.md` e no `pxa.json`.
-- **Mandar pro Claude:** botão em cada anotação do Painel e, no rodapé, o mesmo ícone à esquerda de **Copiar markdown** para mandar todas as abertas. Em **Copiar pedido** (padrão) ele copia um pedido pronto para colar no Claude Code; em **Canal do Claude Code** o pedido vai direto para a sessão aberta com `claude --dangerously-load-development-channels server:pxa` (aviso em tela cheia; prévia de pesquisa; em Team/Enterprise um Owner precisa ativar Channels). Escolha em Configurações → Conexão MCP → **Modo de envio**. Enquanto o Claude trabalha numa anotação, o elemento ganha o scanner "Claude trabalhando…" ("Claude gerando N variantes…" com mais de uma); se ele fez uma pergunta no terminal e parou, avisa com `set_status` e o selo vira "Claude perguntou: …". O ícone de tomada no cabeçalho do Painel mostra a Ponte: verde conectada, amarelo reconectando, vermelho desconectada.
+1. Cadastre o servidor no Claude Code, uma vez só (vale em todos os projetos; o `npx` baixa o pacote [`pxa-mcp`](https://www.npmjs.com/package/pxa-mcp) do npm, nada é instalado no projeto):
+
+   ```bash
+   claude mcp add pxa --scope user -- npx -y pxa-mcp
+   ```
+
+2. Abra o Claude Code e digite `/pxa:connect`: ele mostra um código `PXA-XXXX`.
+3. Cole o código em Configurações → Conexão MCP e clique em Parear. Pronto: o pareamento vale para as próximas sessões.
+
+Ferramentas, portas e segurança estão em [`packages/pxa-mcp/README.md`](packages/pxa-mcp/README.md).
+
+- **Prévia de CSS (`preview_css`):** o Claude aplica CSS ao vivo na sua página antes de mexer no código; você responde **OK** (mantém), **Cancelar** (tira) ou **Ajustar…** (com um texto).
+- **Variantes (`propose_variants`):** o Claude propõe de 1 a 4 versões (A–D) para uma anotação. Alterne com as teclas `1`–`4` (`0` ou **Original** = a página sem o CSS) e clique em **Escolher** (com Original selecionado, fica com o original), **Regerar** (pede outras ao Claude) ou **Cancelar**. Como não dá para voltar, toda saída pede confirmação. A que o Claude recomenda é sempre a **A**, com o selo **Recomendado**, e já abre aplicada. Depois de Regerar, o scanner volta a varrer enquanto o Claude prepara a próxima rodada. Com várias anotações pedindo variantes, o Claude abre todas: o Seletor mostra uma por vez ("1 de 3 · #35") e as outras esperam com o selo **Variantes na fila**. Para pedir variantes de uma anotação, ligue o brilho no canto do campo de nota ao anotar, ou **Gerar variantes** no ⋮ dela (modo Claude MCP): o brilho rosa aparece na linha (clicar nele desliga) e o Claude propõe as variantes antes de mexer no código. Sem isso, a anotação vai como pedido comum e o Claude corrige direto. Quantas variantes gerar fica em Configurações → Claude pode… → **Variantes padrão** (2–4).
+- A Prévia é só visual: fica na página, com o selo **Prévia** no Painel, até o Claude resolver a anotação (a mudança entrou no código) ou até recarregar. As rodadas de variantes ficam na anotação e saem no `feedback.md` e no `pxa.json`.
+- **Modo de trabalho e Mandar pro Claude:** o seletor **Modo**, na barra do Painel, escolhe entre **Copiar** (padrão: anotar e copiar, como sempre; cada anotação tem o botão de prancheta que copia só ela) e **Claude MCP**. No Claude MCP aparece o botão de seta (Mandar pro Claude) em cada anotação e o rodapé fica só com **Limpar tudo** e **Enviar pro Claude** (manda todas as abertas, no lugar de Copiar markdown): o pedido vai direto para a sessão do Claude Code que abriu o `pxa` (pela caixa de entrada da sessão, sem flag; se ela não existir, pelo canal de quem abriu com `claude --dangerously-load-development-channels server:pxa`; detalhes em `packages/pxa-mcp/README.md`), e o aviso do envio tem **Copiar pedido** para colar no Claude Code se nada chegar. Anotação comum só vai pro Claude, com o print. Se a página recarregar enquanto o Claude trabalha (o dev server depois de ele editar o código), o PxA religa sozinho. Quando o Claude resolve, o número da anotação na página fica verde com um check e o item do Painel ganha o check rosa com um balão do lado; se não gostou, clique no balão (ou no número verde) e escreva o ajuste. O balão aparece em toda anotação que já foi pro Claude. O ajuste fica salvo com a seta de enviar: mande pela seta do item ou pelo Enviar pro Claude do rodapé, e o Claude recebe a nota original e o que ele tinha feito. Até mandar, o balão edita esse ajuste; o que já foi pro Claude não se edita mais, só ganha outra nota por cima. Nas que pedem variantes, o elemento ganha o scanner "Claude gerando N variantes…" enquanto o Claude prepara a rodada. Nos modos do Claude, o mascote do Claude no cabeçalho do Painel mostra a Ponte: ponto verde conectada, amarelo conectando, vermelho sem conexão ou sem pareamento (o título diz quando abrir Configurações).
 - O CSS entra como folha de estilo construída (funciona em páginas com CSP de `style-src`), sem `@import` nem `url()` externo. Desligue tudo em Configurações → Claude pode… → **Pré-visualizar CSS**.
 
 ## Em equipe
@@ -204,7 +215,7 @@ Com erros anexados, a anotação ganha uma seção **Erros no console** e o mark
 
 ## Permissões e privacidade
 
-- Pede só **`activeTab`**, **`scripting`** e **`storage`**. O PxA não lê nenhum site até você clicar no ícone naquela aba. O `storage` guarda só o tema e o som que você escolheu, no próprio navegador, e não gera aviso na instalação.
+- Pede só **`activeTab`**, **`scripting`**, **`storage`** e **`alarms`**. O PxA não lê nenhum site até você clicar no ícone naquela aba. O `storage` guarda só o tema e o som que você escolheu, no próprio navegador. O `alarms` acorda o background a cada 30 s para a conexão com o Claude Code não cair quando você sai da aba. Nenhuma das duas gera aviso na instalação.
 - Nada sai do seu navegador. Não há servidor, conta nem telemetria. O `.zip` é baixado direto e o markdown vai só para a sua área de transferência.
 - As anotações ficam salvas no **IndexedDB do próprio site** (banco `pxa-annotator`), no seu navegador. Por ser da origem do site, o JavaScript dele consegue ler esse banco: evite anotar dado sensível em site de terceiros. Se o navegador bloquear o IndexedDB, o PxA volta a guardar só na memória da aba e avisa antes de sair.
 - Em páginas onde extensões não podem rodar (`chrome://`, lojas de extensão, visualizador de PDF), o ícone mostra um **!**.
@@ -229,7 +240,7 @@ npm run dev:firefox      # Firefox com recarga automática
 npm test                 # testes unitários (Vitest)
 npm run test:e2e         # E2E no Chromium com a extensão carregada (Playwright)
 npm run compile          # checagem de tipos
-npm run check:manifest   # confere que os builds pedem só activeTab + scripting + storage
+npm run check:manifest   # confere que os builds pedem só activeTab + scripting + storage + alarms
 npm run screenshots      # regenera os prints deste README (media/)
 npm run icons            # regenera os ícones pixel art
 ```
