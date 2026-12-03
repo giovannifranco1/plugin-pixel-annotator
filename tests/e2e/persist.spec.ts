@@ -25,7 +25,7 @@ test('PERS-01 refresh: anotações, notas editadas e prints voltam ao reativar; 
   await expect.poll(() => saved(page)).toEqual(['botão salvar', 'card editado'])
 
   await page.reload()
-  await toggle(page)
+  await expect(pxa(page).locator('.pxa-panel')).toBeVisible() // VOLT-01: o reload religa o PxA sozinho
   await expect(items(page)).toHaveCount(2)
   await expect(items(page).nth(0)).toContainText('botão salvar')
   await expect(items(page).nth(1)).toContainText('card editado')
@@ -61,14 +61,14 @@ test('PERS-01 excluir e "Limpar tudo" também valem depois do refresh', async ({
   await itemAction(page, 2, 'Excluir')
   await expect.poll(() => saved(page)).toEqual(['três', 'um'])
   await page.reload()
-  await toggle(page)
+  await expect(pxa(page).locator('.pxa-panel')).toBeVisible() // VOLT-01: o reload religa o PxA sozinho
   await expect(items(page)).toHaveCount(2)
   await pxa(page).getByRole('button', { name: 'Limpar tudo', exact: true }).click()
   await pxa(page).getByRole('button', { name: 'Sim', exact: true }).click()
   await expect(items(page)).toHaveCount(0)
   await expect.poll(() => saved(page)).toEqual([])
   await page.reload()
-  await toggle(page)
+  await expect(pxa(page).locator('.pxa-panel')).toBeVisible() // VOLT-01: o reload religa o PxA sozinho
   await expect(pxa(page).locator('.pxa-empty')).toBeVisible()
   await expect(await menuItem(page, 'Exportar .zip')).toBeDisabled()
 })

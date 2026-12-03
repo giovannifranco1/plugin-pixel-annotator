@@ -1,0 +1,14 @@
+import { describe, expect, test } from 'vitest'
+import { copyPrompt } from '@/lib/send-prompt'
+
+const O = 'http://localhost:3000'
+
+describe('send-prompt', () => {
+  test('ENVI-03 uma anotação: pedido no singular com número e origem', () => {
+    expect(copyPrompt(O, [3])).toBe('Pega no PxA a anotação #3 de http://localhost:3000 e resolve.')
+  })
+
+  test('ENVI-03 várias abertas: pedido no plural com os números em ordem', () => {
+    expect(copyPrompt(O, [4, 1, 3])).toBe('Pega no PxA as anotações abertas de http://localhost:3000 (#1, #3, #4) e resolve uma por uma.')
+  })
+})

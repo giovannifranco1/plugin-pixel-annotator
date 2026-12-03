@@ -1,4 +1,4 @@
-import type { Annotation, Stroke } from './types'
+import { isVariant, isVariantCount, MAX_VARIANTS, type Annotation, type Stroke, type VariantRound } from './types'
 import { shotFiles } from './export-names'
 
 export const SCHEMA_VERSION = 1
@@ -60,6 +60,47 @@ function isManifestAnnotation(v: unknown): v is ManifestAnnotation {
   )
 }
 
+/** `resolution` é opcional (RESO-04): valor inválido descarta só o campo, não a anotação. */
+function dropInvalidResolution(a: Record<string, unknown>): Record<string, unknown> {
+  if (!('resolution' in a)) return a
+  const r = a.resolution
+  if (isObj(r) && isStr(r.summary) && isStr(r.at)) return a
+  const { resolution: _dropped, ...rest } = a
+  return rest
+}
+
+const FINAL_KINDS: ReadonlySet<unknown> = new Set(['nenhuma', 'regerar', 'sem resposta', 'dispensado', 'substituído'])
+
+function isVariantRound(v: unknown): v is VariantRound {
+  if (!isObj(v) || !isStr(v.at) || !isVariantCount(v.requested)) return false
+  const { variants, outcome } = v
+  if (!Array.isArray(variants) || variants.length < 1 || variants.length > MAX_VARIANTS) return false
+  if (!variants.every(isVariant)) return false
+  if (!isObj(outcome)) return false
+  if (outcome.kind === 'escolhida') return Number.isInteger(outcome.index) && (outcome.index as number) >= 0 && (outcome.index as number) < variants.length
+  return FINAL_KINDS.has(outcome.kind)
+}
+
+/** AJUS-02: ajuste válido = nota e data em texto; `after` opcional. */
+function isFollowUp(f: unknown): boolean {
+  if (!isObj(f)) return false
+  return isStr(f.note) && isStr(f.at) && (f.after === undefined || isStr(f.after)) && (f.sentAt === undefined || isStr(f.sentAt))
+}
+
+/** `variantCount`/`variantRounds`/`followUps`/`sentAt` são opcionais (HIST-04, QTDE-04, AJUS-02/07): o inválido some, a anotação fica. */
+function dropInvalidVariants(a: Record<string, unknown>): Record<string, unknown> {
+  const { variantCount, variantRounds, followUps, sentAt, ...rest } = a
+  const rounds = Array.isArray(variantRounds) ? variantRounds.filter(isVariantRound) : []
+  const asks = Array.isArray(followUps) ? followUps.filter(isFollowUp) : []
+  return {
+    ...rest,
+    ...(isVariantCount(variantCount) ? { variantCount } : {}),
+    ...(rounds.length ? { variantRounds: rounds } : {}),
+    ...(asks.length ? { followUps: asks } : {}),
+    ...(isStr(sentAt) ? { sentAt } : {}),
+  }
+}
+
 /** Valida o `pxa.json` (IMPO-02) com mensagens que o dev entende. */
 export function parseManifest(text: string): ParsedManifest {
   const invalid: ParsedManifest = { ok: false, error: 'pxa.json inválido.' }
@@ -74,5 +115,6 @@ export function parseManifest(text: string): ParsedManifest {
     return isNum(data.schemaVersion) ? { ok: false, error: `pxa.json com versão ${data.schemaVersion} desconhecida.` } : invalid
   }
   if (!isStr(data.origin) || !Array.isArray(data.annotations) || !data.annotations.every(isManifestAnnotation)) return invalid
-  return { ok: true, manifest: data as unknown as PxaManifest }
+  const annotations = (data.annotations as Array<Record<string, unknown>>).map((a) => dropInvalidVariants(dropInvalidResolution(a)))
+  return { ok: true, manifest: { ...data, annotations } as unknown as PxaManifest }
 }

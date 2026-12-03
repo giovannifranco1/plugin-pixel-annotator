@@ -6,7 +6,7 @@ export default defineConfig({
   workers: 1,
   timeout: 30_000,
   webServer: {
-    command: `npx vite tests/e2e/fixtures --port ${PORT} --strictPort`,
+    command: `npx vite tests/e2e/fixtures --config tests/e2e/vite.fixtures.config.ts --port ${PORT} --strictPort`,
     port: PORT,
     reuseExistingServer: true,
   },

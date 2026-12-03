@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createChangelog } from '@/entrypoints/annotator.content/ui/changelog'
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
-import { createProfileStorage, type ProfileArea, type ProfileStorage } from '@/entrypoints/annotator.content/profile-storage'
+import { createProfileStorage, type ProfileArea, type ProfileStorage } from '@/lib/profile-storage'
 import { defaultProfile, PROFILE_KEY, type Profile } from '@/lib/profile'
 
 const TEXT = `# Changelog do PxA

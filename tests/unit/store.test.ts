@@ -31,11 +31,145 @@ describe('store', () => {
     expect({ ...b, note: a.note, updatedAt: a.updatedAt }).toEqual(a)
   })
 
+  test('RESO-01 resolve marca a anotação com resumo e data e notifica', () => {
+    let t = new Date('2026-11-13T12:00:00Z')
+    const s = createStore(() => t, () => 'id-1')
+    const a = s.add(draft())
+    const l = vi.fn()
+    s.subscribe(l)
+    t = new Date('2026-12-02T10:00:00Z')
+    expect(s.resolve(a.id, 'ajustei o padding')).toBe('resolved')
+    expect(s.get(a.id)!.resolution).toEqual({ summary: 'ajustei o padding', at: '2026-12-02T10:00:00.000Z' })
+    expect(s.get(a.id)!.updatedAt).toBe('2026-11-13T12:00:00.000Z')
+    expect(l).toHaveBeenCalledTimes(1)
+    expect(s.isDirty()).toBe(true)
+    expect(s.resolve('nada', 'x')).toBe('missing')
+  })
+
+  test('RESO-06 resolve de novo só troca o resumo e devolve \'updated\'', () => {
+    let t = new Date('2026-12-02T10:00:00Z')
+    const s = createStore(() => t, () => 'id-1')
+    const a = s.add(draft())
+    s.resolve(a.id, 'primeiro')
+    t = new Date('2026-12-02T11:00:00Z')
+    expect(s.resolve(a.id, 'segundo')).toBe('updated')
+    expect(s.get(a.id)!.resolution).toEqual({ summary: 'segundo', at: '2026-12-02T11:00:00.000Z' })
+  })
+
+  test('AJUS-02 followUp reabre, guarda o comentário e o resumo do Claude, e acumula', () => {
+    const s = mk()
+    const a = s.add(draft())
+    s.resolve(a.id, 'centralizei')
+    const l = vi.fn()
+    s.subscribe(l)
+    expect(s.followUp(a.id, '  ficou estreito  ')).toBe(true)
+    const b = s.get(a.id)!
+    expect('resolution' in b).toBe(false)
+    expect(b.followUps).toEqual([{ note: 'ficou estreito', at: expect.any(String), after: 'centralizei' }])
+    expect(l).toHaveBeenCalledTimes(1)
+    expect(s.followUp(a.id, 'mais')).toBe(true) // aberta: sem `after`
+    expect(s.get(a.id)!.followUps![1]).toEqual({ note: 'mais', at: expect.any(String) })
+    expect(s.followUp(a.id, '   ')).toBe(false)
+    expect(s.followUp('nada', 'x')).toBe(false)
+  })
+
+  test('AJUS-06 editFollowUp troca o texto do último ajuste, sem mexer na nota original nem nos anteriores', () => {
+    const s = mk()
+    const a = s.add(draft())
+    expect(s.editFollowUp(a.id, 'x')).toBe(false) // sem ajuste: nada a editar
+    s.followUp(a.id, 'primeiro')
+    s.followUp(a.id, 'segundo')
+    expect(s.editFollowUp(a.id, '  segundo, corrigido  ')).toBe(true)
+    const b = s.get(a.id)!
+    expect(b.note).toBe(draft().note)
+    expect(b.followUps!.map((f) => f.note)).toEqual(['primeiro', 'segundo, corrigido'])
+    expect(s.editFollowUp(a.id, '   ')).toBe(false)
+  })
+
+  test('AJUS-07 markSent trava o texto que foi pro Claude: a nota original e depois o último ajuste', () => {
+    const s = mk()
+    const a = s.add(draft())
+    expect(s.markSent([a.id])).toBe(1)
+    expect(s.get(a.id)!.sentAt).toEqual(expect.any(String))
+    expect(s.markSent([a.id])).toBe(0) // nada novo a mandar
+    s.followUp(a.id, 'mais largo')
+    expect(s.get(a.id)!.followUps![0]!.sentAt).toBeUndefined()
+    expect(s.markSent([a.id])).toBe(1)
+    expect(s.get(a.id)!.followUps![0]!.sentAt).toEqual(expect.any(String))
+    expect(s.editFollowUp(a.id, 'outra coisa')).toBe(false) // já foi: não edita
+    expect(s.markSent(['nada'])).toBe(0)
+  })
+
+  test('RESO-03 reopen remove a resolução', () => {
+    const s = mk()
+    const a = s.add(draft())
+    s.resolve(a.id, 'feito')
+    const l = vi.fn()
+    s.subscribe(l)
+    expect(s.reopen(a.id)).toBe(true)
+    expect('resolution' in s.get(a.id)!).toBe(false)
+    expect(l).toHaveBeenCalledTimes(1)
+    expect(s.reopen(a.id)).toBe(false)
+    expect(s.reopen('nada')).toBe(false)
+  })
+
+  test('QTDE-01 update grava a quantidade de variantes, mexe em updatedAt e notifica; undefined tira o campo', () => {
+    let t = new Date('2026-11-13T12:00:00Z')
+    const s = createStore(() => t, () => 'id-1')
+    const a = s.add(draft())
+    s.markExported()
+    const l = vi.fn()
+    s.subscribe(l)
+    t = new Date('2026-12-02T10:00:00Z')
+    s.update(a.id, { variantCount: 3 })
+    expect(s.get(a.id)!.variantCount).toBe(3)
+    expect(s.get(a.id)!.updatedAt).toBe('2026-12-02T10:00:00.000Z')
+    expect(l).toHaveBeenCalledTimes(1)
+    expect(s.isDirty()).toBe(true)
+    s.update(a.id, { note: 'outra', variantCount: undefined })
+    expect('variantCount' in s.get(a.id)!).toBe(false)
+    expect(s.get(a.id)!.note).toBe('outra')
+    s.update('nada', { variantCount: 2 })
+    expect(s.list().every((x) => x.id === a.id)).toBe(true)
+    expect(l).toHaveBeenCalledTimes(3)
+  })
+
+  test('HIST-01 addRound acrescenta a Rodada com data, sem mexer em updatedAt', () => {
+    let t = new Date('2026-11-13T12:00:00Z')
+    const s = createStore(() => t, () => 'id-1')
+    const a = s.add(draft())
+    s.markExported()
+    const l = vi.fn()
+    s.subscribe(l)
+    t = new Date('2026-12-02T10:00:00Z')
+    const variants = [{ label: 'Mais ar', why: 'padding maior', css: '.b { padding: 16px }' }, { label: 'Compacto', why: 'menos', css: '.b { padding: 4px }' }]
+    expect(s.addRound(a.id, { requested: 2, variants, outcome: { kind: 'escolhida', index: 1 } })).toBe(true)
+    t = new Date('2026-12-02T10:05:00Z')
+    expect(s.addRound(a.id, { requested: 2, variants, outcome: { kind: 'regerar' } })).toBe(true)
+    const b = s.get(a.id)!
+    expect(b.variantRounds).toEqual([
+      { at: '2026-12-02T10:00:00.000Z', requested: 2, variants, outcome: { kind: 'escolhida', index: 1 } },
+      { at: '2026-12-02T10:05:00.000Z', requested: 2, variants, outcome: { kind: 'regerar' } },
+    ])
+    expect(b.updatedAt).toBe('2026-11-13T12:00:00.000Z')
+    expect(l).toHaveBeenCalledTimes(2)
+    expect(s.isDirty()).toBe(true)
+    expect(s.addRound('nada', { requested: 1, variants, outcome: { kind: 'nenhuma' } })).toBe(false)
+  })
+
   test('EXPO-05 clear apaga tudo', () => {
     const s = mk()
     s.add(draft()); s.add(draft())
     s.clear()
     expect(s.list()).toEqual([])
+  })
+
+  test('NUMB-01 Limpar tudo zera a numeração: a próxima anotação volta a ser a #1', () => {
+    const s = mk()
+    s.add(draft()); s.add(draft()); s.add(draft())
+    s.clear()
+    expect(s.add(draft()).number).toBe(1)
+    expect(s.meta().nextNumber).toBe(2)
   })
 
   test('AVIS-01 dirty após add/update e limpo após markExported', () => {

@@ -4,7 +4,7 @@ import { createPanel } from '@/entrypoints/annotator.content/ui/panel'
 import { createFun } from '@/entrypoints/annotator.content/ui/fun'
 import { MASCOT_PALETTE } from '@/entrypoints/annotator.content/ui/mascot'
 import type { SoundName } from '@/entrypoints/annotator.content/ui/sound'
-import { createProfileStorage, type ProfileStorage } from '@/entrypoints/annotator.content/profile-storage'
+import { createProfileStorage, type ProfileStorage } from '@/lib/profile-storage'
 import { KONAMI } from '@/lib/konami'
 import { defaultProfile, type Profile } from '@/lib/profile'
 import { createStore, type AnnotationStore } from '@/lib/store'
@@ -45,7 +45,7 @@ beforeEach(() => {
   store = createStore()
   sound = { play: vi.fn<(name: SoundName) => void>() }
   undo = []
-  panel = createPanel(ui, store, { onFocus() {}, onEdit() {}, onDelete() {}, onExportZip() {}, onCopyMarkdown() {}, onClearAll() {}, onPresent() {}, onImport() {}, onDraw() {}, onChangelog() {} })
+  panel = createPanel(ui, store, { onFocus() {}, onEdit() {}, onDelete() {}, onExportZip() {}, onCopyMarkdown() {}, onClearAll() {}, onPresent() {}, onImport() {}, onDraw() {}, onChangelog() {}, onReopen() {}, onOptions() {}, onSend() {} })
   panel.show()
 })
 afterEach(() => {
@@ -142,25 +142,39 @@ describe('diversão', () => {
     expect(sound.play.mock.calls).toEqual([['blip'], ['fanfare']])
   })
 
-  test('TEMA-02 seletor troca o tema na hora e persiste', async () => {
+  test('TEMA-02 o Painel não tem seletor de Tema (só em Configurações); a barra tem só Modo e som', async () => {
     await setup()
-    const select = $<HTMLSelectElement>('select[aria-label="Tema"]')
-    expect(select.value).toBe('padrao')
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['Padrão', 'Noite'])
-    select.value = 'noite'
+    expect(ui.root.querySelector('select[aria-label="Tema"]')).toBeNull()
+    expect([...ui.root.querySelectorAll('.pxa-fun-bar select')].map((s) => s.getAttribute('aria-label'))).toEqual(['Modo'])
+  })
+
+  test('MODO-01 seletor Modo na barra do Painel: Copiar (padrão) ou Claude MCP; grava workMode', async () => {
+    await setup()
+    const select = $<HTMLSelectElement>('select[aria-label="Modo"]')
+    expect(select.closest('.pxa-fun-bar')).not.toBeNull()
+    expect(select.closest('label')!.textContent).toContain('Modo')
+    expect(Array.from(select.options).map((o) => [o.value, o.textContent])).toEqual([
+      ['markdown', 'Copiar'],
+      ['claude', 'Claude MCP'],
+    ])
+    expect(select.value).toBe('markdown')
+    select.value = 'claude'
     select.dispatchEvent(new Event('change'))
-    expect(ui.layer.dataset.pxaTheme).toBe('noite')
     await flush()
-    expect((await profile()).theme).toBe('noite')
+    expect((await profile()).workMode).toBe('claude')
+  })
+
+  test('MODO-01 modo salvo volta ao abrir', async () => {
+    await setup({ ...defaultProfile(), workMode: 'claude' })
+    expect($<HTMLSelectElement>('select[aria-label="Modo"]').value).toBe('claude')
   })
 
   test('Revisão 2: o mascote tem as mesmas cores no Padrão e no Noite', async () => {
     await setup()
     const before = mascotFills()
     expect(before).toContain(MASCOT_PALETTE.P)
-    const select = $<HTMLSelectElement>('select[aria-label="Tema"]')
-    select.value = 'noite'
-    select.dispatchEvent(new Event('change'))
+    await storage.update((p) => ({ ...p, theme: 'noite' }))
+    await flush()
     expect(ui.layer.dataset.pxaTheme).toBe('noite')
     expect(mascotFills()).toEqual(before)
   })
@@ -168,7 +182,6 @@ describe('diversão', () => {
   test('TEMA-02 tema e som salvos voltam ao abrir', async () => {
     await setup({ ...defaultProfile(), theme: 'noite', sound: true })
     expect(ui.layer.dataset.pxaTheme).toBe('noite')
-    expect($<HTMLSelectElement>('select[aria-label="Tema"]').value).toBe('noite')
     expect($('button[aria-label="Desligar som"]')).not.toBeNull()
   })
 
@@ -221,5 +234,44 @@ describe('diversão', () => {
     await setup()
     pressKonami()
     expect(mood()).toBe('idle')
+  })
+
+  test('RESO-02 virar Resolvida toca quest com som ligado e não toca com som desligado', async () => {
+    await setup({ ...defaultProfile(), sound: true })
+    const a = add()
+    const b = add()
+    sound.play.mockClear()
+    vi.advanceTimersByTime(1500)
+    store.resolve(a.id, 'feito')
+    expect(sound.play.mock.calls).toEqual([['quest']])
+    expect(mood()).toBe('festa')
+    $('button[aria-label="Desligar som"]').click()
+    await flush()
+    vi.advanceTimersByTime(2000)
+    expect(mood()).toBe('idle')
+    store.resolve(b.id, 'feito também')
+    expect(sound.play.mock.calls).toEqual([['quest']])
+    expect(mood()).toBe('festa') // o mascote comemora mesmo sem som
+  })
+
+  test('RESO-06 atualizar o resumo não toca de novo; restaurar do IndexedDB não toca', async () => {
+    const restored = { ...draft(), id: 'r1', number: 1, createdAt: '', updatedAt: '', resolution: { summary: 'antigo', at: '' } }
+    const open = { ...draft(), id: 'r2', number: 2, createdAt: '', updatedAt: '' }
+    store = createStore(undefined, undefined, { items: [restored, open], meta: { nextNumber: 3, dirty: false } })
+    await setup({ ...defaultProfile(), sound: true })
+    expect(sound.play).not.toHaveBeenCalled()
+    expect(mood()).toBe('idle')
+    store.resolve('r1', 'resumo novo') // já Resolvida: só troca o resumo
+    expect(sound.play).not.toHaveBeenCalled()
+    expect(mood()).toBe('idle')
+    store.resolve('r2', 'feito')
+    expect(sound.play.mock.calls).toEqual([['quest']])
+    vi.advanceTimersByTime(2000)
+    store.resolve('r2', 'feito, de novo')
+    expect(sound.play.mock.calls).toEqual([['quest']])
+    expect(mood()).toBe('idle')
+    store.reopen('r2')
+    store.resolve('r2', 'agora sim') // reaberta e resolvida de novo: é outra transição
+    expect(sound.play.mock.calls).toEqual([['quest'], ['quest']])
   })
 })

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { fakeBrowser } from 'wxt/testing/fake-browser'
-import { createProfileStorage } from '@/entrypoints/annotator.content/profile-storage'
+import { createProfileStorage } from '@/lib/profile-storage'
 import { defaultProfile, PROFILE_KEY } from '@/lib/profile'
 
 beforeEach(() => fakeBrowser.reset())
@@ -26,7 +26,7 @@ describe('profile-storage', () => {
     s.onChange((p) => seen.push(p.theme))
     await fakeBrowser.storage.local.set({ [PROFILE_KEY]: { ...defaultProfile(), theme: 'noite' } })
     await expect.poll(() => seen).toEqual(['noite'])
-    expect((await s.update((p) => ({ ...p, sound: true })))).toEqual({ version: 1, theme: 'noite', sound: true })
+    expect((await s.update((p) => ({ ...p, sound: true })))).toEqual({ ...defaultProfile(), theme: 'noite', sound: true })
   })
 
   test('TEMA-02 perfil corrompido no storage é normalizado', async () => {

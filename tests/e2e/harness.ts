@@ -1,4 +1,4 @@
-import { test as base, chromium, type BrowserContext, type Page, type Worker } from '@playwright/test'
+import { test as base, chromium, type BrowserContext, type Locator, type Page, type Worker } from '@playwright/test'
 import path from 'node:path'
 import { PORT } from './port'
 
@@ -106,9 +106,113 @@ export async function exportZip(page: Page) {
   return { name: download.suggestedFilename(), path: zipPath, files, md: strFromU8(files['feedback.md']!) }
 }
 
+/** Folhas construídas no `document` (a Prévia do Claude entra como uma delas, SEGC-02). */
+export const previewSheets = (page: Page) => page.evaluate(() => document.adoptedStyleSheets.length)
+
 /** Largura e altura de um PNG lidas do cabeçalho IHDR. */
 export function pngSize(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const signature = [137, 80, 78, 71, 13, 10, 26, 10].every((b, i) => bytes[i] === b)
   return { valid: signature, width: view.getUint32(16), height: view.getUint32(20) }
+}
+
+// ── Ponte MCP ───────────────────────────────────────────────────────────────
+
+/** Servidor PxA de produção (`npm run build:mcp`), que o `test:e2e` gera antes do Playwright. */
+const MCP_ENTRY = path.resolve('packages/pxa-mcp/dist/index.mjs')
+
+/** Porta livre em 127.0.0.1: abre um servidor na porta 0, lê a porta e fecha. */
+export async function freePort(): Promise<number> {
+  const net = await import('node:net')
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer()
+    srv.once('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address() as import('node:net').AddressInfo
+      srv.close(() => resolve(port))
+    })
+  })
+}
+
+/** Sobe o Servidor PxA por stdio, como o Claude Code faz, e devolve o cliente MCP conectado. */
+export async function startMcp(port: number, configDir: string) {
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+  const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js')
+  const client = new Client({ name: 'pxa-e2e', version: '0.0.0' })
+  // Sem a caixa de entrada da sessão que roda o teste (INBX-01): o envio tem de sair no canal, para o cliente de teste,
+  // e nunca cair no Claude Code de quem rodou `npm run test:e2e`.
+  const { CLAUDE_CODE_MESSAGING_SOCKET: _socket, CLAUDE_CODE_MESSAGING_TOKEN: _token, ...base } = process.env
+  const env = { ...base, PXA_PORT: String(port), PXA_CONFIG_DIR: configDir } as Record<string, string>
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [MCP_ENTRY], env, stderr: 'ignore' }))
+  return client
+}
+
+export type McpClient = Awaited<ReturnType<typeof startMcp>>
+type ToolContent = { type: string; text?: string; data?: string; mimeType?: string }
+export type ToolCall = { content: ToolContent[]; isError?: boolean; structuredContent?: Record<string, unknown> }
+
+/** Chama uma ferramenta do Servidor PxA. */
+export async function callTool(mcp: McpClient, name: string, args: Record<string, unknown> = {}): Promise<ToolCall> {
+  return (await mcp.callTool({ name, arguments: args })) as ToolCall
+}
+
+/** Texto (primeiro bloco `text`) do resultado de uma ferramenta. */
+export const toolText = (res: ToolCall) => res.content.find((c) => c.type === 'text')?.text ?? ''
+
+/** Anotações do `list_annotations`; `null` quando a ferramenta responde erro (ex.: sem extensão conectada). */
+export async function listAnnotations(mcp: McpClient): Promise<Array<Record<string, any>> | null> {
+  const res = await callTool(mcp, 'list_annotations')
+  if (res.isError) return null
+  return (res.structuredContent?.annotations ?? []) as Array<Record<string, any>>
+}
+
+/** Abre a página de Configurações da extensão numa aba própria. */
+export async function openOptions(context: BrowserContext, sw: Worker): Promise<Page> {
+  const id = new URL(sw.url()).host
+  const page = await context.newPage()
+  await page.goto(`chrome-extension://${id}/options.html`)
+  await expect(page.getByRole('heading', { name: 'Configurações do PxA' })).toBeVisible()
+  return page
+}
+
+/** Status da ponte nas Configurações (região `role=status`), na página de opções ou na janela. */
+export const bridgeStatus = (options: Page | Locator) => options.getByRole('status')
+
+/** Janela "Configurações do PxA" aberta pelo ⋮ do Painel (JANE-01). */
+export const settingsWindow = (page: Page) => pxa(page).locator('.pxa-settings')
+
+/** Abre a janela de Configurações pelo menu ⋮ do Painel (PxA já ligado na página). */
+export async function openSettingsWindow(page: Page): Promise<Locator> {
+  await (await menuItem(page, 'Configurações')).click()
+  const win = settingsWindow(page)
+  await expect(win).toBeVisible()
+  return win
+}
+
+/**
+ * Pareia a extensão com o servidor (CONE-04) numa tela de Configurações (a página de opções ou a janela):
+ * Porta, Testar até o background ler a Porta nova, código do `pxa_pair`, Parear, espera "Conectado".
+ */
+export async function pairIn(options: Page | Locator, mcp: McpClient, port: number): Promise<void> {
+  const portInput = options.getByLabel('Porta')
+  await portInput.fill(String(port))
+  await portInput.blur()
+  // O Testar só responde depois que o background leu a Porta nova do Perfil.
+  await expect(async () => {
+    await options.getByRole('button', { name: 'Testar', exact: true }).click()
+    await expect(options.getByText(/^Servidor respondeu em \d+ ms$/)).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 10_000 })
+
+  const code = toolText(await callTool(mcp, 'pxa_pair')).match(/PXA-[A-Z0-9]{4}/)?.[0]
+  expect(code).toBeTruthy()
+  await options.getByLabel('Código').fill(code!)
+  await options.getByRole('button', { name: 'Parear', exact: true }).click()
+  await expect(bridgeStatus(options)).toHaveText('Conectado')
+}
+
+/** Pareia pela página de opções (CONE-04) e devolve essa página, que fica aberta. */
+export async function pair(context: BrowserContext, sw: Worker, mcp: McpClient, port: number): Promise<Page> {
+  const options = await openOptions(context, sw)
+  await pairIn(options, mcp, port)
+  return options
 }

@@ -16,7 +16,7 @@ describe('note editor', () => {
     openNoteEditor(ui, { anchor, onSave, onCancel: vi.fn() })
     textarea().value = '  padding maior  '
     key('Enter')
-    expect(onSave).toHaveBeenCalledWith('padding maior')
+    expect(onSave).toHaveBeenCalledWith('padding maior', undefined)
     expect(ui.root.querySelector('.pxa-editor')).toBeNull()
   })
 
@@ -104,6 +104,44 @@ describe('note editor', () => {
   test('ERRO-04 sem erros não mostra a lista', () => {
     openNoteEditor(ui, { anchor, errors: [], onSave: vi.fn(), onCancel: vi.fn() })
     expect(ui.root.querySelector('.pxa-errors')).toBeNull()
+  })
+
+  test('GERA-03 sem a opção variants (modo Copiar), não há brilho no campo', () => {
+    openNoteEditor(ui, { anchor, onSave: vi.fn(), onCancel: vi.fn() })
+    expect(ui.root.querySelector('.pxa-note-gen')).toBeNull()
+  })
+
+  test('GERA-03 brilho no canto do campo: começa como veio, clicar liga/desliga e o salvar leva a escolha', () => {
+    const onSave = vi.fn()
+    openNoteEditor(ui, { anchor, onSave, onCancel: vi.fn(), variants: { on: false } })
+    const gen = ui.root.querySelector<HTMLButtonElement>('.pxa-note-field .pxa-note-gen')!
+    expect(gen.getAttribute('aria-label')).toBe('Gerar variantes')
+    expect(gen.getAttribute('aria-pressed')).toBe('false')
+    expect(gen.querySelector('svg')).not.toBeNull()
+    gen.click()
+    expect(gen.getAttribute('aria-pressed')).toBe('true')
+    textarea().value = 'abas'
+    key('Enter')
+    expect(onSave).toHaveBeenCalledWith('abas', undefined, true)
+  })
+
+  test('GERA-03 abre ligado na edição de uma anotação que já pede variantes; desligar salva false', () => {
+    const onSave = vi.fn()
+    openNoteEditor(ui, { anchor, initial: 'x', onSave, onCancel: vi.fn(), variants: { on: true } })
+    const gen = ui.root.querySelector<HTMLButtonElement>('.pxa-note-gen')!
+    expect(gen.getAttribute('aria-pressed')).toBe('true')
+    gen.click()
+    key('Enter')
+    expect(onSave).toHaveBeenCalledWith('x', undefined, false)
+  })
+
+  test('VARV-01 o editor não tem o seletor Variantes (a quantidade vem só das Configurações)', () => {
+    const onSave = vi.fn()
+    openNoteEditor(ui, { anchor, onSave, onCancel: vi.fn() })
+    expect(ui.root.querySelector('.pxa-editor [aria-label="Variantes"]')).toBeNull()
+    textarea().value = 'mais respiro'
+    key('Enter')
+    expect(onSave.mock.calls).toEqual([['mais respiro', undefined]])
   })
 })
 

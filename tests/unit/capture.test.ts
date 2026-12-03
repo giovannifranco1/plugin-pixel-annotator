@@ -76,4 +76,15 @@ describe('captureContext', () => {
     expect(hidden).toHaveBeenLastCalledWith(false)
     expect(ui.host.style.visibility).toBe('visible')
   })
+  test('CAPT-01 com print desligado a anotação sai sem print e sem chamar a captura', async () => {
+    const cap = vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AA==', width: 1, height: 1 }))
+    const d = await run({ capture: cap, settings: { shot: false, css: true } })
+    expect(cap).not.toHaveBeenCalled()
+    expect(d.shot).toBeNull()
+    expect(d.shotPartial).toBe(false)
+  })
+
+  test('CAPT-01 com CSS desligado sai sem CSS', async () => {
+    expect((await run({ settings: { shot: true, css: false } })).css).toEqual([])
+  })
 })

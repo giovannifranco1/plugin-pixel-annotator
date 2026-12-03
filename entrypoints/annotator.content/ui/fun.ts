@@ -1,13 +1,13 @@
 import { createKonami } from '@/lib/konami'
-import { defaultProfile, type Profile, type ThemeId } from '@/lib/profile'
+import { defaultProfile, WORK_MODE_LABELS, WORK_MODES, type Profile, type WorkMode } from '@/lib/profile'
 import type { AnnotationStore } from '@/lib/store'
-import { createProfileStorage, type ProfileStorage } from '../profile-storage'
+import { createProfileStorage, type ProfileStorage } from '@/lib/profile-storage'
 import { el } from './dom'
 import type { UiHost } from './host'
 import { pixelIcon, SPEAKER_OFF, SPEAKER_ON } from './icons'
 import { createMascot } from './mascot'
 import { createSound, type SoundName } from './sound'
-import { applyTheme, THEMES } from './themes'
+import { applyTheme } from './themes'
 
 /** Onde a Diversão entra no Painel (pontos de inserção de `ui/panel.ts`). */
 export interface PanelMount {
@@ -27,7 +27,8 @@ const SLEEP_CHECK_MS = 1000
 
 /**
  * Mascote, sons e temas (feature Diversão). Ouve o store para saber de anotação nova
- * (número acima da marca; editar/excluir não cria número) e o controller para export/cópia.
+ * (número acima da marca; editar/excluir não cria número), de anotação que virou Resolvida
+ * e o controller para export/cópia.
  */
 export function createFun(ui: UiHost, store: AnnotationStore, mount: PanelMount, deps: FunDeps = {}) {
   const storage = deps.storage ?? createProfileStorage()
@@ -35,15 +36,18 @@ export function createFun(ui: UiHost, store: AnnotationStore, mount: PanelMount,
   const mascot = createMascot()
   let profile = defaultProfile()
   let lastNumber = store.list().at(-1)?.number ?? 0
+  /** Estado conhecido por id (Resolvida ou não): só a transição aberta → Resolvida comemora (RESO-02/06). */
+  let resolved = new Map(store.list().map((a) => [a.id, !!a.resolution]))
   mount.headStart.append(mascot.el)
 
-  // Barra abaixo do cabeçalho: tema e som (TEMA-02, SOM-01)
-  const theme = el('select', {
-    onchange: () => save({ theme: theme.value as ThemeId }),
-  }, ...THEMES.map((t) => el('option', { value: t.id, textContent: t.label })))
-  theme.setAttribute('aria-label', 'Tema')
+  // Barra abaixo do cabeçalho: Modo e som (MODO-01, SOM-01). O Tema fica só em Configurações (TEMA-02).
+  // MODO-01: Copiar ou Claude MCP; o controller ouve o Perfil e liga os controles.
+  const mode = el('select', {
+    onchange: () => save({ workMode: mode.value as WorkMode }),
+  }, ...WORK_MODES.map((m) => el('option', { value: m, textContent: WORK_MODE_LABELS[m] })))
+  mode.setAttribute('aria-label', 'Modo')
   const soundBtn = el('button', { type: 'button', className: 'pxa-sound', onclick: () => save({ sound: !profile.sound }) })
-  mount.header.after(el('div', { className: 'pxa-fun-bar' }, el('label', {}, 'Tema ', theme), soundBtn))
+  mount.header.after(el('div', { className: 'pxa-fun-bar' }, el('label', {}, 'Modo ', mode), soundBtn))
 
   /** Aplica na hora e grava no Perfil. */
   function save(change: Partial<Profile>) {
@@ -59,12 +63,23 @@ export function createFun(ui: UiHost, store: AnnotationStore, mount: PanelMount,
       soundBtn.setAttribute('aria-pressed', String(p.sound))
     }
     profile = p
-    theme.value = p.theme
+    mode.value = p.workMode
   }
   render(profile)
 
   const play = (name: SoundName) => { if (profile.sound) sound.play(name) }
   const party = () => mascot.set('festa', PARTY_MS)
+
+  // Restauradas do IndexedDB ou importadas já Resolvidas não contam: nunca foram vistas abertas.
+  store.subscribe(() => {
+    const list = store.list()
+    const was = resolved
+    resolved = new Map(list.map((a) => [a.id, !!a.resolution]))
+    if (list.some((a) => a.resolution && was.get(a.id) === false)) {
+      party()
+      play('quest')
+    }
+  })
 
   store.subscribe(() => {
     const list = store.list()
@@ -91,7 +106,8 @@ export function createFun(ui: UiHost, store: AnnotationStore, mount: PanelMount,
       // Passivo: nunca preventDefault/stopPropagation, a página recebe todas as teclas (EGG-02).
       const onKey = (e: KeyboardEvent) => {
         wake()
-        const inEditor = e.composedPath().some((n) => n instanceof Element && n.classList.contains('pxa-editor'))
+        // Digitando no editor de nota ou na janela de Configurações (JANE-07): não conta.
+        const inEditor = e.composedPath().some((n) => n instanceof Element && (n.classList.contains('pxa-editor') || n.classList.contains('pxa-settings')))
         if (!inEditor && konami(e.key)) {
           party()
           play('jingle')

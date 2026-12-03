@@ -30,6 +30,16 @@ test('EXPO-03 copiar markdown compacto', async ({ page, context }) => {
   expect(text.split('\n').length).toBeLessThanOrEqual(8)
 })
 
+test('COPI-01 no Copiar, o botão do item copia só aquela anotação', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+  await pxa(page).getByRole('button', { name: 'Copiar a anotação 2' }).click()
+  await expect(toast(page)).toHaveText('Anotação 2 copiada')
+  const text = await page.evaluate(() => navigator.clipboard.readText())
+  expect(text).toContain(`# PxA · localhost:${PORT} · 1 ajuste visual`)
+  expect(text).toContain('- **#2** card com')
+  expect(text).not.toContain('**#1**')
+})
+
 test('EXPO-04 após exportar, painel mantém as anotações', async ({ page }) => {
   await exportZip(page)
   await expect(items(page)).toHaveCount(2)

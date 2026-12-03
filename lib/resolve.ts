@@ -1,4 +1,5 @@
 import type { AnnotationStore } from './store'
+import { NOT_FOUND_ELEMENT } from './bridge-protocol'
 
 export interface Resolvable {
   selector: string
@@ -36,4 +37,28 @@ export function locate(store: AnnotationStore, id: string, pathname: string = lo
   const a = store.get(id)
   if (a && a.pathname !== pathname) return 'other-route' // mesma regra dos Marcadores (PAIN-06)
   return resolveAnnotation(store, id, pathname, root) ?? 'missing'
+}
+
+/** Alvo de um pedido do Claude (Destaque, Prévia, Variantes): uma anotação ou um seletor CSS. */
+export type TargetRef = { id: string } | { selector: string }
+/** Código da ponte quando o alvo falha: anotação inexistente, elemento ausente ou seletor inválido. */
+export type TargetMiss = 'not-found' | typeof NOT_FOUND_ELEMENT | 'bad-selector'
+
+/**
+ * Elemento do alvo: a anotação via `locate` (memoriza o nó achado pelo seletor) ou o seletor, fora da
+ * UI do PxA (`data-pxa-ignore`).
+ */
+export function findTarget(store: AnnotationStore, t: TargetRef, root: ParentNode = document): Element | TargetMiss {
+  if ('id' in t) {
+    if (!store.get(t.id)) return 'not-found'
+    const where = locate(store, t.id, location.pathname, root)
+    return where instanceof Element ? where : NOT_FOUND_ELEMENT
+  }
+  let found: Element | null
+  try {
+    found = root.querySelector(t.selector)
+  } catch {
+    return 'bad-selector'
+  }
+  return found && !found.closest('[data-pxa-ignore]') ? found : NOT_FOUND_ELEMENT
 }

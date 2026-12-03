@@ -3,6 +3,7 @@ import { openAnnotationDb } from './annotation-db'
 import { createStore } from '@/lib/store'
 import { syncStore } from '@/lib/persist'
 import type { PxaMessage, ToggleResponse } from '@/lib/messages'
+import { watchOrphan } from './orphan'
 
 /** Se o IndexedDB não responder a tempo, o PxA segue só na memória (com o aviso de saída). */
 const LOAD_TIMEOUT_MS = 1500
@@ -42,14 +43,29 @@ export default defineContentScript({
       return controller
     })
     w.__pxaAnnotator = ready // marca a aba já na injeção: um segundo clique não injeta de novo
-    // Responde depois do carregamento (`return true` mantém o canal aberto no Chrome).
+    // Responde depois do carregamento (`return true` mantém o canal aberto no Chrome). Boot que falhou
+    // responde vazio: o background trata como "sem annotator" e reinjeta (VIVA-01), em vez de esperar para sempre.
     browser.runtime.onMessage.addListener((msg: PxaMessage, _sender, sendResponse) => {
       if (msg?.type !== 'pxa:toggle') return undefined
-      void ready.then((controller) => {
-        controller.toggle()
-        sendResponse({ active: controller.isActive() } satisfies ToggleResponse)
-      })
+      ready.then(
+        (controller) => {
+          controller.toggle()
+          sendResponse({ active: controller.isActive() } satisfies ToggleResponse)
+        },
+        () => sendResponse(undefined),
+      )
       return true
     })
+    // VIVA-02: extensão recarregada com a aba aberta: sai da página e libera o marcador para a injeção nova.
+    watchOrphan(
+      () => Boolean(browser.runtime?.id),
+      () => {
+        void ready.then((controller) => {
+          controller.destroy()
+          if (w.__pxaAnnotator === controller) delete w.__pxaAnnotator
+        }, () => {})
+        if (w.__pxaAnnotator === ready) delete w.__pxaAnnotator // só o marcador deste script, nunca o de uma injeção nova
+      },
+    )
   },
 })

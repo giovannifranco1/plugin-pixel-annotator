@@ -3,16 +3,16 @@ import { CATEGORY_ICON } from './viewport'
 import { compactCss } from './css-filter'
 import { originalShotName, shotName } from './export-names'
 import { OUTER_HTML_LIMIT } from './outer-html'
-import { hostOf, pad } from './format'
+import { hostOf, pad, plural, variantLetter } from './format'
 import { errorCountLabel, errorText } from './error-log'
-import type { PageError } from './types'
+import { wantsVariants, type PageError, type RoundOutcome, type VariantRound } from './types'
 
 export interface MarkdownMeta {
   origin: string
   generatedAt: Date
 }
 
-function formatDateTime(d: Date): string {
+export function formatDateTime(d: Date): string {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
@@ -48,10 +48,22 @@ function componentLines(a: Annotation): string[] {
   return lines
 }
 
-function printLine(a: Annotation): string {
+/**
+ * Como a linha do print aparece: `file` aponta para `shots/NN.png` do .zip; `attached` é a resposta
+ * MCP, com o print como imagem ao lado (LER-02); `too-big` quando nem reduzido o print coube.
+ */
+export type PrintMode = 'file' | 'attached' | 'too-big'
+export interface SectionOptions {
+  print?: PrintMode
+}
+
+function printLine(a: Annotation, mode: PrintMode): string {
   if (!a.shot) return '- **Print:** indisponível'
+  if (mode === 'too-big') return '- **Print:** não enviado (grande demais)'
+  const partial = a.shotPartial ? ' (print parcial)' : ''
+  if (mode === 'attached') return `- **Print:** imagem anexada${partial}${a.drawing ? ' (com desenho)' : ''}`
   const drawn = a.drawing ? ` (com desenho; original em ${inlineCode(originalShotName(a.number))})` : ''
-  return `- **Print:** ![#${a.number}](${shotName(a.number)})${a.shotPartial ? ' (print parcial)' : ''}${drawn}`
+  return `- **Print:** ![#${a.number}](${shotName(a.number)})${partial}${drawn}`
 }
 
 function errorLine(e: PageError): string {
@@ -67,7 +79,74 @@ function errorLines(a: Annotation): string[] {
 }
 
 
-function section(a: Annotation): string {
+/** Linha "Resolvida" (RESO-04); `blank` acrescenta a linha em branco que separa do próximo bloco. */
+function resolvedLine(a: Annotation, blank = false): string[] {
+  if (!a.resolution) return []
+  const day = a.resolution.at.slice(0, 10)
+  return [`**Resolvida** (${day}): ${a.resolution.summary}`, ...(blank ? [''] : [])]
+}
+
+/** Desfecho de uma Rodada em PT-BR (feedback.md, Painel). */
+export function outcomeText(o: RoundOutcome): string {
+  switch (o.kind) {
+    case 'escolhida': return `escolhida: ${variantLetter(o.index)}`
+    case 'nenhuma': return 'ficou com o original'
+    case 'regerar': return 'pediu outras'
+    case 'sem resposta': return 'sem resposta'
+    case 'dispensado': return 'dispensada'
+    case 'substituído': return 'substituída por outra rodada'
+  }
+}
+
+/** AJUS-02: ajustes que o dev pediu depois de Resolvida; o último é o que vale agora. */
+function followUpLines(a: Annotation): string[] {
+  if (!a.followUps?.length) return []
+  return [
+    '**Ajustes pedidos depois do envio** (o último é o pedido atual; a nota acima é o pedido original):',
+    '',
+    ...a.followUps.map((f, i) => `${i + 1}. ${f.after ? `Depois de "${f.after}": ` : ''}${f.note.split('\n').join('\n   ')}`),
+    '',
+  ]
+}
+
+/** Linha "Variantes pedidas" (QTDE-03): só quando o dev pediu mais de 1; GERA-04: diz que é obrigatório, sem perguntar. */
+function requestedLine(a: Annotation): string[] {
+  const n = a.variantCount ?? 1
+  return n > 1 ? [`- **Variantes pedidas:** ${n} (obrigatório: proponha ${n} variantes com propose_variants antes de mexer no código; não pergunte ao dev, ele escolhe no PxA)`] : []
+}
+
+function roundLines(r: VariantRound, n: number): string[] {
+  const count = plural(r.variants.length, 'variante', 'variantes')
+  const asked = r.requested !== r.variants.length ? ` (o dev pediu ${r.requested})` : ''
+  const chosen = r.outcome.kind === 'escolhida' ? r.outcome.index : -1
+  const lines = [`**Rodada ${n}** · ${formatDateTime(new Date(r.at))} · ${count}${asked} · ${outcomeText(r.outcome)}`, '']
+  r.variants.forEach((v, i) => {
+    lines.push(`**${variantLetter(i)} — ${v.label}${i === chosen ? ' (escolhida)' : ''}:** ${v.why}`, '', fenced(v.css, 'css'), '')
+  })
+  return lines
+}
+
+/** Seção "Variantes" (HIST-03/05): rodadas com o CSS de cada variante, e a escolhida. */
+function variantLines(a: Annotation): string[] {
+  if (!a.variantRounds?.length) return []
+  return ['### Variantes', '', ...a.variantRounds.flatMap((r, i) => roundLines(r, i + 1))]
+}
+
+/** Resumo de uma linha das rodadas para o "Copiar markdown". */
+function compactRoundsLine(rounds: readonly VariantRound[] | undefined): string[] {
+  const last = rounds?.at(-1)
+  if (!rounds || !last) return []
+  return [`**Variantes:** ${plural(rounds.length, 'rodada', 'rodadas')} · última: ${roundSummary(last)}`]
+}
+
+/** Desfecho curto de uma Rodada, com o rótulo da escolhida: `escolhida B "Azul"` (HIST-02). */
+export function roundSummary(r: VariantRound): string {
+  const o = r.outcome
+  return o.kind === 'escolhida' ? `escolhida ${variantLetter(o.index)} "${r.variants[o.index]?.label ?? ''}"` : outcomeText(o)
+}
+
+/** Bloco de uma anotação no feedback.md; também é o texto do `get_annotation` (LER-02). */
+export function section(a: Annotation, opts: SectionOptions = {}): string {
   const v = a.viewport
   const css = compactCss(a.css).map(([p, val]) => `${p}: ${val};`).join('\n')
   const htmlTitle = a.outerHtmlTruncated
@@ -76,16 +155,19 @@ function section(a: Annotation): string {
   return [
     `## #${a.number} · ${CATEGORY_ICON[v.category]} ${v.category} · ${v.width}px (${inlineCode(v.breakpoint)}) · ${inlineCode(a.path)}`,
     '',
+    ...resolvedLine(a, true),
     ...(a.importedFrom ? [`- **Importada de:** ${inlineCode(hostOf(a.importedFrom.origin))} (#${a.importedFrom.number})`] : []),
     ...componentLines(a),
     `- **Seletor:** ${inlineCode(a.selector)}`,
     `- **Viewport:** ${v.width}×${v.height} · DPR ${v.dpr} · ${v.orientation}`,
-    printLine(a),
+    printLine(a, opts.print ?? 'file'),
+    ...requestedLine(a),
     '',
     '**Nota:**',
     '',
     fenced(a.note, 'text'),
     '',
+    ...followUpLines(a),
     ...errorLines(a),
     '**CSS relevante:**',
     '',
@@ -95,6 +177,7 @@ function section(a: Annotation): string {
     '',
     fenced(a.outerHtml, 'html'),
     '',
+    ...variantLines(a),
     '---',
   ].join('\n')
 }
@@ -112,7 +195,7 @@ export function renderMarkdown(annotations: readonly Annotation[], meta: Markdow
     '',
     '',
   ].join('\n')
-  return header + annotations.map(section).join('\n\n') + '\n'
+  return header + annotations.map((a) => section(a)).join('\n\n') + '\n'
 }
 
 /**
@@ -131,7 +214,11 @@ export function renderCompactMarkdown(annotations: readonly Annotation[], meta: 
     }
     where.push(inlineCode(a.selector))
     if (a.errors?.length) where.push(errorCountLabel(a.errors.length))
+    if (wantsVariants(a)) where.push(`${a.variantCount} variantes pedidas`)
     lines.push(`- **#${a.number}** ${a.note.split('\n').join('\n  ')}`, `  ${where.join(' · ')}`)
+    const last = a.followUps?.at(-1)
+    if (last) lines.push(`  Ajuste pedido: ${last.note.split('\n').join('\n  ')}`) // AJUS-02
+    for (const l of [...resolvedLine(a), ...compactRoundsLine(a.variantRounds)]) lines.push(`  ${l.split('\n').join('\n  ')}`)
   }
   return lines.join('\n') + '\n'
 }
