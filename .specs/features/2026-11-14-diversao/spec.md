@@ -112,6 +112,7 @@ O PxA já funciona, mas é uma ferramenta "séria" com cara de pixel art e nada 
 2. COM som ligado, QUANDO uma anotação é salva ENTÃO o sistema DEVE tocar um *blip* curto; QUANDO exporta, uma fanfarra curta; no Konami, um jingle. (SOM-02)
 3. Os sons DEVEM ser sintetizados com Web Audio (osciladores quadrados/triangulares), sem arquivos de áudio, com duração ≤ 800ms e volume baixo fixo. (SOM-03)
 4. Falha do Web Audio (bloqueado pelo navegador ou pela CSP da página) DEVE ser silenciosa. (SOM-04)
+5. Bug visto pelo dev (2026-12-03): o som parava e só voltava ao recarregar. O contexto de áudio fechado, interrompido, com o relógio parado (troca de saída de áudio, Mac dormindo, aba congelada) ou com `resume()` recusado DEVE ser descartado, e o próximo som cria outro. Antes do primeiro gesto do dev na página nenhum contexto é criado (nasceria bloqueado pelo autoplay). (SOM-05)
 
 ### P2: Temas de paleta
 
@@ -120,7 +121,7 @@ O PxA já funciona, mas é uma ferramenta "séria" com cara de pixel art e nada 
 **Critérios de Aceite**:
 
 1. O sistema DEVE oferecer os Temas `Padrão` (atual, rosa) e `Noite` (escuro). Game Boy, NES e CRT foram removidos na Revisão 1. (TEMA-01)
-2. A troca de Tema DEVE ser feita por um seletor no Painel e aplicar na hora, sem recarregar; a escolha persiste no Perfil. (TEMA-02)
+2. A troca de Tema DEVE ser feita em Configurações (página de opções ou janela no Painel) e aplicar na hora, sem recarregar; a escolha persiste no Perfil. Revisto em 2026-12-02 a pedido do dev: o seletor saiu da barra do Painel, que ficou só com Modo e som. (TEMA-02)
 3. Os Temas DEVEM ser implementados com custom properties em `ui/styles.ts` (a paleta atual vira o Tema `Padrão`), sem duplicar o CSS. (TEMA-03)
 4. As cores de categoria dos Marcadores (verde/amarelo/azul) NÃO DEVEM mudar com o Tema. (TEMA-04)
 5. Todo Tema DEVE manter contraste ≥ 4.5:1 entre texto e fundo no Painel e no editor. (TEMA-05)
@@ -166,6 +167,7 @@ Três features rodam em paralelo a partir do mesmo `develop`: **Diversão**, **R
 | MASC-07 | Mascote por tema | Removido (Revisão 2) |
 | CONQ-01..07 | XP, nível e conquistas | Removido (Revisão 1) |
 | SOM-01..04 | Sons 8-bit | Verified (unit `sound`/`fun`; E2E ícone pixel + CSP). Ouvir os sons: checklist manual |
+| SOM-05 | Som volta sozinho depois de travar | Done (unit `sound` SOM-05). Confirmar no uso real |
 | TEMA-01..05 | Temas de paleta | Verified (unit `themes` com contraste WCAG, E2E troca/persistência/marcador) |
 | EGG-01..02 | Easter egg | Verified (unit `konami`/`fun`, E2E teclas chegam à página) |
 

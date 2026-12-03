@@ -1,9 +1,15 @@
 // @vitest-environment node
 import { describe, expect, test } from 'vitest'
-import { isExtensionOrigin, isSiteAllowed, normalizeOrigin, parseMessage, toBridgeAnnotation, BRIDGE_VERSION, DEFAULT_PORT, CLOSE_REPLACED, CLOSE_DENIED, VARIANTS_TIMEOUT_MS, type PreviewAnswer, type Req, type VariantsAnswer } from '@/lib/bridge-protocol'
+import { isExtensionOrigin, isSiteAllowed, normalizeOrigin, parseMessage, toBridgeAnnotation, BRIDGE_VERSION, DEFAULT_PORT, CLOSE_REPLACED, CLOSE_DENIED, VARIANTS_TIMEOUT_MS, CLAUDE_STATES, isClaudeState, type PreviewAnswer, type Req, type VariantsAnswer } from '@/lib/bridge-protocol'
 import { annotation } from './fixtures/annotations'
 
 describe('bridge-protocol', () => {
+  test('SCAN-04 estados do set_status: aguardando, parado e trabalhando (servidor e aba usam a mesma lista)', () => {
+    expect([...CLAUDE_STATES]).toEqual(['aguardando', 'parado', 'trabalhando'])
+    for (const s of CLAUDE_STATES) expect(isClaudeState(s)).toBe(true)
+    for (const s of ['pensando', '', undefined, 1, null]) expect(isClaudeState(s)).toBe(false)
+  })
+
   test('CONE-05 isExtensionOrigin aceita chrome-extension e moz-extension e recusa http, https, null e vazio', () => {
     expect(isExtensionOrigin('chrome-extension://abcdefghijklmnop')).toBe(true)
     expect(isExtensionOrigin('moz-extension://1234-abcd-5678')).toBe(true)
@@ -59,7 +65,7 @@ describe('bridge-protocol', () => {
     const variantAnswers: VariantsAnswer[] = [
       { kind: 'escolhida', index: 1 },
       { kind: 'nenhuma' },
-      { kind: 'misturar', text: 'cor do A' },
+      { kind: 'regerar' },
       { kind: 'sem resposta' },
       { kind: 'dispensado' },
       { kind: 'substituído' },
@@ -78,5 +84,10 @@ describe('bridge-protocol', () => {
 
   test('constantes do protocolo', () => {
     expect([BRIDGE_VERSION, DEFAULT_PORT, CLOSE_REPLACED, CLOSE_DENIED]).toEqual([1, 7357, 4001, 4003])
+  })
+
+  test('ENVI-04 mensagem send (extensão → servidor) com origem e ids é reconhecida', () => {
+    const m = { t: 'send', origin: 'http://localhost:3000', ids: ['a1', 'a2'] }
+    expect(parseMessage(JSON.stringify(m))).toEqual(m)
   })
 })

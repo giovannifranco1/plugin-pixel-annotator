@@ -1,20 +1,20 @@
 import type { UiHost } from './host'
-import { el, toggleGroup } from './dom'
-import { VARIANT_COUNTS, type PageError, type VariantCount } from '@/lib/types'
+import { el } from './dom'
+import { pixelIcon, SPARKLE } from './icons'
+import type { PageError } from '@/lib/types'
 import { errorCountLabel, errorText } from '@/lib/error-log'
 
 export interface EditorOptions {
   anchor: DOMRect
   initial?: string
+  /** AJUS-01: texto de apoio no campo vazio (padrão "O que ajustar aqui?"). */
+  placeholder?: string
   /** Erros de console/rede do momento (ERRO-04); a Promise é o pedido ao probe em andamento. */
   errors?: readonly PageError[] | Promise<readonly PageError[]>
-  /** Quantas variantes pedir ao Claude (QTDE-01): mostra o seletor [1]–[4] começando nesse valor. */
-  variants?: VariantCount
-  /**
-   * `errors` = os que sobraram, só quando a opção `errors` foi passada; `variants` = a quantidade
-   * marcada, só quando a opção `variants` foi passada.
-   */
-  onSave(note: string, errors?: PageError[], variants?: VariantCount): void
+  /** GERA-03: com a opção, o brilho no canto do campo liga/desliga "Gerar variantes" (só no modo Claude MCP). */
+  variants?: { on: boolean }
+  /** `errors` = os que sobraram, só quando a opção `errors` foi passada; `variants` só quando a opção `variants` foi passada. */
+  onSave(note: string, errors?: PageError[], variants?: boolean): void
   onCancel(): void
 }
 
@@ -40,39 +40,32 @@ function createErrorList(form: HTMLElement, before: Node) {
   }
 }
 
-/** Seletor segmentado **Variantes [1][2][3][4]** (QTDE-01): botões pixel com `aria-pressed`. */
-function createVariantCount(initial: VariantCount) {
-  let value = initial
-  const segmented = toggleGroup(
-    VARIANT_COUNTS.map((n) => {
-      const b = el('button', { textContent: String(n), title: `Pedir ${n} ${n === 1 ? 'variante' : 'variantes'} ao Claude` })
-      b.setAttribute('aria-pressed', String(n === initial))
-      return [b, () => { value = n }]
-    }),
-    'pxa-segmented',
-  )
-  const group = el('div', { className: 'pxa-variant-count' }, el('span', { textContent: 'Variantes' }), segmented)
-  group.setAttribute('role', 'group')
-  group.setAttribute('aria-label', 'Variantes')
-  return { node: group, get: () => value }
-}
-
 /** Altura aproximada do editor, para abrir acima do elemento quando não cabe embaixo. */
 const EDITOR_H = 130
-const VARIANTS_ROW_H = 34
 
 /** Campo de nota junto ao elemento. Enter salva, Shift+Enter quebra linha, Esc cancela (ANOT-05/06, PAIN-03). */
 export function openNoteEditor(ui: UiHost, opts: EditorOptions): { close(): void } {
-  const ta = el('textarea', { value: opts.initial ?? '', rows: 3, placeholder: 'O que ajustar aqui?' })
+  const ta = el('textarea', { value: opts.initial ?? '', rows: 3, placeholder: opts.placeholder ?? 'O que ajustar aqui?' })
   ta.setAttribute('aria-label', 'Nota da anotação')
   const cancel = el('button', { type: 'button', textContent: 'Cancelar' })
   const hint = el('span', { className: 'pxa-hint', textContent: 'Enter salva · Esc cancela' })
-  const count = opts.variants === undefined ? null : createVariantCount(opts.variants)
+  // GERA-03: brilho no canto superior direito do campo; ligado (rosa), a anotação salva pedindo variantes.
+  let wants = opts.variants?.on ?? false
+  const gen = opts.variants ? el('button', { type: 'button', className: 'pxa-icon pxa-note-gen' }, pixelIcon(SPARKLE)) : null
+  const paintGen = () => {
+    if (!gen) return
+    gen.setAttribute('aria-pressed', String(wants))
+    gen.title = wants ? 'Gera variantes ao mandar pro Claude — clique para desligar' : 'Gerar variantes ao mandar pro Claude'
+  }
+  if (gen) {
+    gen.setAttribute('aria-label', 'Gerar variantes')
+    gen.addEventListener('click', () => { wants = !wants; paintGen(); ta.focus() })
+    paintGen()
+  }
   const form = el(
     'form',
     { className: 'pxa-editor' },
-    ta,
-    ...(count ? [count.node] : []),
+    el('div', { className: gen ? 'pxa-note-field pxa-note-field--gen' : 'pxa-note-field' }, ta, ...(gen ? [gen] : [])),
     hint,
     cancel,
     el('button', { type: 'submit', textContent: 'Salvar' }),
@@ -81,8 +74,7 @@ export function openNoteEditor(ui: UiHost, opts: EditorOptions): { close(): void
   const vw = window.innerWidth
   const vh = window.innerHeight
   const below = opts.anchor.bottom + 8
-  const height = EDITOR_H + (count ? VARIANTS_ROW_H : 0)
-  const top = below + height > vh ? Math.max(8, opts.anchor.top - height - 8) : below
+  const top = below + EDITOR_H > vh ? Math.max(8, opts.anchor.top - EDITOR_H - 8) : below
   const left = Math.max(8, Math.min(opts.anchor.left, vw - 336))
   Object.assign(form.style, { left: `${left}px`, top: `${top}px` })
   ui.layer.append(form)
@@ -105,7 +97,9 @@ export function openNoteEditor(ui: UiHost, opts: EditorOptions): { close(): void
     const finish = () => {
       if (closed) return // cancelado enquanto esperava o probe
       close()
-      opts.onSave(note, opts.errors === undefined ? undefined : errors.get(), count?.get())
+      const kept = opts.errors === undefined ? undefined : errors.get()
+      if (opts.variants) opts.onSave(note, kept, wants)
+      else opts.onSave(note, kept)
     }
     if (!pending) return finish()
     saving = true

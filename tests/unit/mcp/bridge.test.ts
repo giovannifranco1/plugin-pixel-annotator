@@ -49,10 +49,11 @@ async function setup(opts: { port?: number; retryMs?: number } = {}) {
   const port = opts.port ?? (await freePort())
   const pairing = createPairing(memoryStore())
   const registry = createRegistry()
-  const bridge = createBridge({ port, pairing, registry, retryMs: opts.retryMs ?? 50, log: () => {} })
+  const onSend = vi.fn()
+  const bridge = createBridge({ port, pairing, registry, retryMs: opts.retryMs ?? 50, log: () => {}, onSend })
   bridges.push(bridge)
   await bridge.start()
-  return { port, pairing, registry, bridge }
+  return { port, pairing, registry, bridge, onSend }
 }
 
 interface Client {
@@ -285,4 +286,54 @@ describe('bridge', () => {
     await new Promise<void>((r) => foreign.close(() => r()))
     await vi.waitFor(() => expect(third.bridge.status()).toEqual({ state: 'listening' }), { timeout: 2000 })
   })
+
+  it('ENVI-05 send da extensão autenticada chega ao onSend, depois do estado mandado antes', async () => {
+    const { port, pairing, registry, onSend } = await setup()
+    const { c } = await pairAndHello(port, pairing)
+    c.send({ t: 'tab-state', ...tab(1) })
+    c.send({ t: 'send', origin: 'http://localhost:3000', ids: ['a1'] })
+    await vi.waitFor(() => expect(onSend).toHaveBeenCalledWith('http://localhost:3000', ['a1']))
+    expect(registry.list().map((i) => i.annotation.id)).toEqual(['a1']) // o estado chegou antes
+  })
+
+  it('ENVI-05 send numa conexão sem token é fechado e não vira notificação', async () => {
+    const { port, onSend } = await setup()
+    const c = await connect(port)
+    c.send({ t: 'send', origin: 'http://localhost:3000', ids: ['a1'] })
+    expect((await c.closed).code).toBe(1008)
+    expect(onSend).not.toHaveBeenCalled()
+  })
 })
+
+describe('trocar de porta (PORTA-01)', () => {
+  it('PORTA-01 moveTo porta livre: passa a ouvir na nova e solta a antiga', async () => {
+    const { port: old, bridge } = await setup()
+    const next = await freePort()
+    await expect(bridge.moveTo(next)).resolves.toEqual({ ok: true })
+    expect(bridge.port()).toBe(next)
+    expect(bridge.status()).toEqual({ state: 'listening' })
+    expect((await fetch(`http://127.0.0.1:${next}/pxa`)).status).toBe(200)
+    await expect(fetch(`http://127.0.0.1:${old}/pxa`)).rejects.toThrow()
+  })
+
+  it('PORTA-01 moveTo porta ocupada: recusa e continua na antiga', async () => {
+    const { port: old, bridge } = await setup()
+    const busy = createHttpServer()
+    servers.push(busy)
+    const next = await freePort()
+    await new Promise<void>((r) => busy.listen(next, '127.0.0.1', r))
+    await expect(bridge.moveTo(next)).resolves.toEqual({ ok: false, reason: 'busy' })
+    expect(bridge.port()).toBe(old)
+    expect(bridge.status()).toEqual({ state: 'listening' })
+    expect((await fetch(`http://127.0.0.1:${old}/pxa`)).status).toBe(200)
+  })
+
+  it('PORTA-01 moveTo a mesma porta não derruba a conexão', async () => {
+    const { port, pairing, bridge } = await setup()
+    await pairAndHello(port, pairing)
+    await vi.waitFor(() => expect(bridge.connected()).toBe(true))
+    await expect(bridge.moveTo(port)).resolves.toEqual({ ok: true })
+    expect(bridge.connected()).toBe(true)
+  })
+})
+

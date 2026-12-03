@@ -45,7 +45,7 @@ beforeEach(() => {
   store = createStore()
   sound = { play: vi.fn<(name: SoundName) => void>() }
   undo = []
-  panel = createPanel(ui, store, { onFocus() {}, onEdit() {}, onDelete() {}, onExportZip() {}, onCopyMarkdown() {}, onClearAll() {}, onPresent() {}, onImport() {}, onDraw() {}, onChangelog() {}, onReopen() {}, onOptions() {} })
+  panel = createPanel(ui, store, { onFocus() {}, onEdit() {}, onDelete() {}, onExportZip() {}, onCopyMarkdown() {}, onClearAll() {}, onPresent() {}, onImport() {}, onDraw() {}, onChangelog() {}, onReopen() {}, onOptions() {}, onSend() {} })
   panel.show()
 })
 afterEach(() => {
@@ -142,25 +142,39 @@ describe('diversão', () => {
     expect(sound.play.mock.calls).toEqual([['blip'], ['fanfare']])
   })
 
-  test('TEMA-02 seletor troca o tema na hora e persiste', async () => {
+  test('TEMA-02 o Painel não tem seletor de Tema (só em Configurações); a barra tem só Modo e som', async () => {
     await setup()
-    const select = $<HTMLSelectElement>('select[aria-label="Tema"]')
-    expect(select.value).toBe('padrao')
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['Padrão', 'Noite'])
-    select.value = 'noite'
+    expect(ui.root.querySelector('select[aria-label="Tema"]')).toBeNull()
+    expect([...ui.root.querySelectorAll('.pxa-fun-bar select')].map((s) => s.getAttribute('aria-label'))).toEqual(['Modo'])
+  })
+
+  test('MODO-01 seletor Modo na barra do Painel: Copiar (padrão) ou Claude MCP; grava workMode', async () => {
+    await setup()
+    const select = $<HTMLSelectElement>('select[aria-label="Modo"]')
+    expect(select.closest('.pxa-fun-bar')).not.toBeNull()
+    expect(select.closest('label')!.textContent).toContain('Modo')
+    expect(Array.from(select.options).map((o) => [o.value, o.textContent])).toEqual([
+      ['markdown', 'Copiar'],
+      ['claude', 'Claude MCP'],
+    ])
+    expect(select.value).toBe('markdown')
+    select.value = 'claude'
     select.dispatchEvent(new Event('change'))
-    expect(ui.layer.dataset.pxaTheme).toBe('noite')
     await flush()
-    expect((await profile()).theme).toBe('noite')
+    expect((await profile()).workMode).toBe('claude')
+  })
+
+  test('MODO-01 modo salvo volta ao abrir', async () => {
+    await setup({ ...defaultProfile(), workMode: 'claude' })
+    expect($<HTMLSelectElement>('select[aria-label="Modo"]').value).toBe('claude')
   })
 
   test('Revisão 2: o mascote tem as mesmas cores no Padrão e no Noite', async () => {
     await setup()
     const before = mascotFills()
     expect(before).toContain(MASCOT_PALETTE.P)
-    const select = $<HTMLSelectElement>('select[aria-label="Tema"]')
-    select.value = 'noite'
-    select.dispatchEvent(new Event('change'))
+    await storage.update((p) => ({ ...p, theme: 'noite' }))
+    await flush()
     expect(ui.layer.dataset.pxaTheme).toBe('noite')
     expect(mascotFills()).toEqual(before)
   })
@@ -168,7 +182,6 @@ describe('diversão', () => {
   test('TEMA-02 tema e som salvos voltam ao abrir', async () => {
     await setup({ ...defaultProfile(), theme: 'noite', sound: true })
     expect(ui.layer.dataset.pxaTheme).toBe('noite')
-    expect($<HTMLSelectElement>('select[aria-label="Tema"]').value).toBe('noite')
     expect($('button[aria-label="Desligar som"]')).not.toBeNull()
   })
 

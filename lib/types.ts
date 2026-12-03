@@ -49,14 +49,38 @@ export interface Annotation {
   drawing?: Drawing // DESE-03; `shot` continua sendo o original
   importedFrom?: ImportedFrom // IMPO-03
   resolution?: { summary: string; at: string } // RESO-01; ausente = aberta
-  variantCount?: VariantCount // QTDE-01; ausente = 1 (QTDE-04)
+  variantCount?: VariantCount // GERA-01: > 1 = "Gerar variantes" ligado (o Claude propõe as Variantes padrão do Perfil); ausente ou 1 = desligado
   variantRounds?: VariantRound[] // HIST-01; só com ≥1 Rodada
+  followUps?: FollowUp[] // AJUS-02; só com ≥1 ajuste
+  sentAt?: string // AJUS-07: a nota original foi pro Claude (ISO); daí em diante não se edita
 }
+
+/** Ajuste pedido depois de Resolvida (AJUS-02): o comentário novo do dev e o resumo do que o Claude tinha feito. */
+export interface FollowUp {
+  note: string
+  at: string // ISO
+  after?: string // `resolution.summary` na hora de reabrir
+  sentAt?: string // AJUS-07: foi pro Claude (ISO); daí em diante não se edita, só se põe outro ajuste por cima
+}
+
+/** AJUS-07: o texto pendente (último ajuste, ou a nota se não houver ajuste) já foi pro Claude. */
+export const isSent = (a: { sentAt?: string; followUps?: ReadonlyArray<{ sentAt?: string }> }): boolean => !!(a.followUps?.length ? a.followUps.at(-1)!.sentAt : a.sentAt)
+
+/** AJUS-09: a anotação já foi pro Claude alguma vez (Resolvida, mandada ou com ajuste): ganha o balão de ajuste. */
+export const wentToClaude = (a: Pick<Annotation, 'resolution' | 'sentAt' | 'followUps'>): boolean => !!(a.resolution || a.sentAt || a.followUps?.length)
+
+/** AJUS-09: o último ajuste, se ainda não foi pro Claude (é ele que o balão e o Editar mexem). */
+export const pendingFollowUp = (a: Pick<Annotation, 'sentAt' | 'followUps'>): FollowUp | undefined => (a.followUps?.length && !isSent(a) ? a.followUps.at(-1) : undefined)
+
+/** GERA-01: a anotação pede variantes ao Claude (o `variantCount` dela passa de 1). */
+export const wantsVariants = (a: { variantCount?: number }): boolean => (a.variantCount ?? 1) > 1
 
 /** Quantas variantes o dev pede ao Claude por anotação (QTDE-01). */
 export type VariantCount = 1 | 2 | 3 | 4
 export const VARIANT_COUNTS: readonly VariantCount[] = [1, 2, 3, 4]
 export const isVariantCount = (v: unknown): v is VariantCount => VARIANT_COUNTS.includes(v as VariantCount)
+/** Variantes padrão (GERA-01): quantas gerar quando a anotação pede; 1 não é opção (seria o mesmo que desligado). */
+export const DEFAULT_VARIANT_COUNTS: readonly VariantCount[] = [2, 3, 4]
 /** Teto de variantes por Rodada (VARI-01): o maior `VariantCount`. */
 export const MAX_VARIANTS = VARIANT_COUNTS.length
 
@@ -77,7 +101,8 @@ export function isVariant(v: unknown): v is Variant {
 export type RoundOutcome =
   | { kind: 'escolhida'; index: number }
   | { kind: 'nenhuma' }
-  | { kind: 'misturar'; text: string }
+  /** REGE-01: o dev pediu outras variantes (nova rodada). */
+  | { kind: 'regerar' }
   | { kind: 'sem resposta' | 'dispensado' | 'substituído' }
 
 /** Um pedido de variantes do Claude para a anotação e o que o dev fez (HIST-01). */

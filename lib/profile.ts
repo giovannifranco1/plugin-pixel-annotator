@@ -1,5 +1,5 @@
 import { DEFAULT_PORT, isRecord, isValidPort, normalizeOrigin } from '@/lib/bridge-protocol'
-import { isVariantCount, type VariantCount } from '@/lib/types'
+import { DEFAULT_VARIANT_COUNTS, type VariantCount } from '@/lib/types'
 
 /** Chave do Perfil em `storage.local`: é do dev, não do site. */
 export const PROFILE_KEY = 'pxa:profile'
@@ -21,14 +21,20 @@ export interface Profile {
   bridgePort: number
   /**
    * O que o Claude pode fazer nas abas (CONF-03). `preview`: Pré-visualizar CSS (SEGC-03);
-   * `variants`: Variantes padrão do editor de nota (QTDE-02).
+   * `variants`: Variantes padrão, a quantidade que o Claude propõe (QTDE-02, VARV-01).
    */
   claude: { highlight: boolean; resolve: boolean; preview: boolean; variants: VariantCount }
   /** Origens liberadas para a ponte, normalizadas; vazio = todas (SITE-01). */
   sites: string[]
   /** O que a captura guarda por anotação (CAPT-01/02). */
   capture: { shot: boolean; css: boolean; errors: boolean; errorWindowMs: ErrorWindowMs }
+  /** Modo de trabalho do Painel (MODO-01): `markdown` = Copiar (só anotar e copiar); `claude` = Claude MCP (envio pela Ponte, scanner e mascote). */
+  workMode: WorkMode
 }
+
+export const WORK_MODES = ['markdown', 'claude'] as const
+export type WorkMode = (typeof WORK_MODES)[number]
+export const WORK_MODE_LABELS: Record<WorkMode, string> = { markdown: 'Copiar', claude: 'Claude MCP' }
 
 export const ERROR_WINDOWS = [30_000, 60_000, 300_000] as const
 export type ErrorWindowMs = (typeof ERROR_WINDOWS)[number]
@@ -39,9 +45,10 @@ export function defaultProfile(): Profile {
     theme: 'padrao',
     sound: false,
     bridgePort: DEFAULT_PORT,
-    claude: { highlight: true, resolve: true, preview: true, variants: 1 },
+    claude: { highlight: true, resolve: true, preview: true, variants: 4 },
     sites: [],
     capture: { shot: true, css: true, errors: true, errorWindowMs: 60_000 },
+    workMode: 'markdown',
   }
 }
 
@@ -60,7 +67,7 @@ export function normalizeProfile(raw: unknown): Profile {
     if (typeof raw.claude.highlight === 'boolean') p.claude.highlight = raw.claude.highlight
     if (typeof raw.claude.resolve === 'boolean') p.claude.resolve = raw.claude.resolve
     if (typeof raw.claude.preview === 'boolean') p.claude.preview = raw.claude.preview
-    if (isVariantCount(raw.claude.variants)) p.claude.variants = raw.claude.variants
+    if (DEFAULT_VARIANT_COUNTS.includes(raw.claude.variants as VariantCount)) p.claude.variants = raw.claude.variants as VariantCount // GERA-01: 1 antigo vira o padrão 4
   }
   if (Array.isArray(raw.sites)) {
     const seen = new Set<string>()
@@ -77,5 +84,6 @@ export function normalizeProfile(raw: unknown): Profile {
     if (typeof c.errors === 'boolean') p.capture.errors = c.errors
     if (ERROR_WINDOWS.includes(c.errorWindowMs as ErrorWindowMs)) p.capture.errorWindowMs = c.errorWindowMs as ErrorWindowMs
   }
+  if (WORK_MODES.includes(raw.workMode as WorkMode)) p.workMode = raw.workMode as WorkMode
   return p
 }

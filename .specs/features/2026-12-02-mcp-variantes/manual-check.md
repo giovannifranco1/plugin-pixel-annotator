@@ -28,12 +28,12 @@ Rode o roteiro uma vez no Chrome e uma vez no Firefox/Zen.
 
 - [ ] Na `csp.html`, anotar o botão Salvar com Variantes = 3 e pedir ao Claude "propõe 3 variantes para a anotação N". O Seletor abre ao lado do botão (sem cobri-lo) com os cartões A, B e C, e a variante A já aparece aplicada.
 - [ ] Console da página sem violação de CSP.
-- [ ] Teclas `1`, `2`, `3` trocam a variante na hora; `0` e **Original** voltam ao original. Com foco num campo de texto (Misturar… aberto), as teclas digitam no campo.
+- [ ] Teclas `1`, `2`, `3` trocam a variante na hora; `0` e **Original** voltam ao original. Com foco num campo de texto (Ajustar… aberto), as teclas digitam no campo.
 - [ ] Arrastar o Seletor pela barra do título. Em 390px (modo responsivo) ele cabe na tela.
 - [ ] **Escolher** com B ativa: o Claude recebe `escolhida: B` com o CSS. O botão continua com o estilo de B; o item do Painel mostra o selo **Prévia** e "Variantes: 1 rodada · última: escolhida B …". **Ver rodadas** lista A, B e C com o porquê.
 - [ ] Exportar o `.zip`: o `feedback.md` traz `### Variantes` com a rodada, a escolhida marcada e o CSS em bloco; o `pxa.json` traz `variantRounds`. Importar esse `.zip` em outra origem: a rodada aparece no Painel.
 - [ ] Recarregar a página: o botão volta ao original e o selo some. Religar o PxA: a rodada continua no item.
-- [ ] Nova rodada com **Nenhuma**, outra com **Misturar…** (texto) e outra com **Esc**: o Claude recebe `nenhuma`, `misturar` com o texto e `dispensado`; a página volta ao original em todas; o Painel conta as rodadas.
+- [ ] Nova rodada escolhendo **Original**, outra com **Regerar** e outra com **Esc**: o Claude recebe `nenhuma`, `regerar` e `dispensado`; a página volta ao original em todas; o Painel conta as rodadas.
 - [ ] Pedir uma rodada e, antes de responder, outra na mesma aba: a primeira devolve `substituído`.
 - [ ] Pedir 2 variantes numa anotação com Variantes = 3: o Seletor mostra "o dev pediu 3".
 - [ ] Rótulo ou porquê com `<b>html</b>` aparece como texto.
@@ -41,7 +41,7 @@ Rode o roteiro uma vez no Chrome e uma vez no Firefox/Zen.
 ### Prévia (PREV-01..05)
 
 - [ ] "Mostra o título em roxo, só uma prévia" (por seletor): aplica, rola até o título, janela com a mensagem. **Desfazer** tira o CSS.
-- [ ] Repetir e **Manter**: o selo **Prévia** aparece no cabeçalho do Painel com o seletor; **Remover prévia** tira o CSS e o selo.
+- [ ] Repetir e **Manter**: o selo **Prévia** aparece no cabeçalho do Painel com o seletor; quando o Claude resolve uma anotação, o CSS e o selo saem (PREV-06).
 - [ ] Repetir e **Ajustar…** com um texto: o Claude recebe `ajustar` com o texto e o CSS sai.
 - [ ] Com uma Prévia mantida, desligar o PxA pelo ícone: o CSS sai da página.
 

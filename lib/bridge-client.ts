@@ -12,6 +12,16 @@ export type BridgeStatus =
   /** Estados finais: sem retry automático. `replaced` só sai com `reconnect()`. */
   | { state: 'disconnected'; reason: 'replaced' | 'version' }
 
+/** Cor do estado da Ponte nas Configurações (o ponto do mascote no Painel tem regra própria, MODO-07). */
+export type BridgeTone = 'ok' | 'wait' | 'idle' | 'alert'
+
+export function toneOf(s: BridgeStatus): BridgeTone {
+  if (s.state === 'connected') return 'ok'
+  if (s.state === 'unpaired') return 'idle'
+  if (s.state === 'connecting' || 'retryInMs' in s) return 'wait'
+  return 'alert' // `replaced` ou `version`: sem retry automático
+}
+
 /** O mínimo do `WebSocket` que o cliente usa; `new WebSocket(url)` satisfaz. */
 export interface WebSocketLike {
   readonly readyState: number
@@ -62,8 +72,9 @@ export interface BridgeClient {
   reconnect(): void
 }
 
-export const BACKOFF_CAP_MS = 30_000
-export const BACKOFF_MS: readonly number[] = [1000, 2000, 4000, 8000, 16000, BACKOFF_CAP_MS]
+/** Servidor local (127.0.0.1): tentar de novo é barato e o dev espera voltar logo após um `/mcp` ou sessão nova. */
+export const BACKOFF_CAP_MS = 5000
+export const BACKOFF_MS: readonly number[] = [1000, 2000, 4000, BACKOFF_CAP_MS]
 export const PROBE_TIMEOUT_MS = 3000
 export const PAIR_TIMEOUT_MS = 10_000
 /** Intervalo mínimo entre a última tentativa de conexão e uma tentativa disparada por `wake()`. */

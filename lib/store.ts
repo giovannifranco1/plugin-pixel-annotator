@@ -1,4 +1,4 @@
-import type { Annotation, VariantRound } from './types'
+import { isSent, type Annotation, type FollowUp, type VariantRound } from './types'
 import type { StoreSnapshot } from './persist'
 
 export type AnnotationDraft = Omit<Annotation, 'id' | 'number' | 'createdAt' | 'updatedAt'>
@@ -72,6 +72,56 @@ export function createStore(
     return true
   }
 
+  /** AJUS-02: reabre a Resolvida com um comentário novo do dev; guarda o resumo do Claude como contexto. */
+  function followUp(id: string, note: string): boolean {
+    const a = items.find((x) => x.id === id)
+    if (!a || !note.trim()) return false
+    const at = now().toISOString()
+    const entry: FollowUp = { note: note.trim(), at, ...(a.resolution && { after: a.resolution.summary }) }
+    items = items.map((x) => {
+      if (x.id !== id) return x
+      const { resolution: _removed, ...rest } = x
+      return { ...rest, followUps: [...(x.followUps ?? []), entry], updatedAt: at }
+    })
+    dirty = true
+    emit()
+    return true
+  }
+
+  /** AJUS-06: Editar numa anotação com ajuste mexe no último ajuste (o que vai pro Claude), não na nota original. */
+  function editFollowUp(id: string, note: string): boolean {
+    const a = items.find((x) => x.id === id)
+    const last = a?.followUps?.at(-1)
+    if (!a || !last || last.sentAt || !note.trim()) return false // AJUS-07: o que já foi pro Claude não muda
+    const at = now().toISOString()
+    items = items.map((x) => (x.id === id ? { ...x, followUps: [...a.followUps!.slice(0, -1), { ...last, note: note.trim() }], updatedAt: at } : x))
+    dirty = true
+    emit()
+    return true
+  }
+
+  /**
+   * AJUS-07: o texto pendente de cada anotação foi pro Claude (o último ajuste, ou a nota original se não houver
+   * ajuste). Ação do envio, não do dev: não mexe em `updatedAt`; um emit só para o lote. Devolve quantas marcou.
+   */
+  function markSent(ids: readonly string[]): number {
+    const want = new Set(ids)
+    const at = now().toISOString()
+    let marked = 0
+    items = items.map((x) => {
+      if (!want.has(x.id)) return x
+      const last = x.followUps?.at(-1)
+      if (isSent(x)) return x
+      marked++
+      return last ? { ...x, followUps: [...x.followUps!.slice(0, -1), { ...last, sentAt: at }] } : { ...x, sentAt: at }
+    })
+    if (marked) {
+      dirty = true
+      emit()
+    }
+    return marked
+  }
+
   return {
     add({ errors, ...rest }: AnnotationDraft, element?: Element): Annotation {
       const ts = now().toISOString()
@@ -86,6 +136,9 @@ export function createStore(
     update,
     resolve,
     reopen,
+    followUp,
+    editFollowUp,
+    markSent,
     addRound,
     updateNote: (id: string, note: string): void => update(id, { note }),
     /**
@@ -115,6 +168,7 @@ export function createStore(
     clear(): void {
       items = []
       refs.clear()
+      nextNumber = 1 // NUMB-01: Limpar tudo recomeça a numeração (excluir uma só continua sem renumerar, PAIN-04)
       dirty = false
       emit()
     },

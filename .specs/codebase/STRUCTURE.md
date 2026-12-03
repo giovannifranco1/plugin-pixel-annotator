@@ -29,6 +29,7 @@ pixel-annotator/
 │                                 # + Changelog: changelog (janela + ponto de novidade)
 │                                 # + Ponte MCP: ask-highlight (Destaque com Sim/Não), settings + settings-styles (janela de Configurações)
 │                                 # + Variantes: variant-picker (Seletor de variantes e janela da Prévia)
+│                                 # + Mandar pro Claude: scanner ("Claude trabalhando" sobre o elemento)
 ├── lib/                          # lógica pura testável
 │   ├── types.ts  store.ts  messages.ts  format.ts  persist.ts (espelho do store, PERS-01)
 │   ├── selector.ts  viewport.ts  css-filter.ts  outer-html.ts  crop.ts  resolve.ts
@@ -40,7 +41,8 @@ pixel-annotator/
 │   ├── profile-storage.ts                     # Perfil em storage.local (fila, fallback em memória)
 │   ├── bridge-protocol.ts  bridge-client.ts  bridge-router.ts   # Ponte MCP (protocolo compartilhado com o servidor)
 │   ├── css-guard.ts                           # Variantes: guarda do CSS da Prévia (compartilhado com o servidor)
-├── packages/pxa-mcp/             # Servidor PxA (npm `pxa-mcp`, workspace): src/{index,bridge,pairing,registry,tools}.ts, build SSR do Vite → dist/index.mjs
+│   ├── send-prompt.ts                         # Mandar pro Claude: pedido em PT-BR (aba e servidor)
+├── packages/pxa-mcp/             # Servidor PxA (npm `pxa-mcp`, workspace): src/{index,server,channel,bridge,pairing,registry,tools}.ts, build SSR do Vite → dist/index.mjs
 ├── public/icon/                  # ícones pixel 16/32/48/128 (gerados por scripts/gen-icons.mjs)
 ├── media/                        # imagens do README: icon.png (256) e prints (npm run screenshots)
 ├── scripts/                      # check-manifest.mjs (PLAT-01), gen-icons.mjs, screenshots/ (prints do README)

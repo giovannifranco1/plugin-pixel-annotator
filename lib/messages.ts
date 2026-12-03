@@ -12,12 +12,14 @@ export type PxaMessage =
   | { type: 'pxa:navigate'; url: string }
   // Ponte MCP — aba → background
   | { type: 'pxa:bridge-state'; state: BridgeTabInfo }
-  | { type: 'pxa:bridge-gone' }
+  | { type: 'pxa:bridge-gone'; unloading?: true } // VOLT-01: `unloading` = a página está saindo (reload/navegação), não o dev desligando
   /** Resposta: `BridgePingResponse`. */
   | { type: 'pxa:bridge-ping' }
   /** Reabrir feito pelo dev: o background repassa `reopen` às outras abas ligadas da origem. */
   | { type: 'pxa:bridge-reopen'; id: string }
   | { type: 'pxa:open-options' }
+  /** Mandar pro Claude no modo Canal (ENVI-04). Resposta: `BridgeSendResponse`. */
+  | { type: 'pxa:bridge-send'; ids: string[] }
   // Ponte MCP — background → aba. Resposta: `BridgeReqResponse`.
   | { type: 'pxa:bridge-req'; op: ReqOp; args: unknown }
   // Configurações (página de opções ou janela na aba) → background
@@ -39,7 +41,24 @@ export type BridgePingResponse = { resend: boolean }
 /** Resposta da aba a `pxa:bridge-req`; `error` é um código (`not-found`, `dispensado`…). */
 export type BridgeReqResponse = { ok: true; data: unknown } | { ok: false; error: string }
 export type BridgeAck = { ok: true }
+/** Não há confirmação do Claude: `ok` só diz que a mensagem saiu para o servidor. */
+export type BridgeSendResponse = { ok: true } | { ok: false; error: 'not-connected' | 'site-blocked' | 'not-linked' | 'bad-args' }
 export type { BridgeStatus, PairResult, ProbeResult }
+
+/**
+ * Porta persistente aba ↔ background (PORT-01): a ponte da aba abre ao ligar e fecha ao desligar. Os
+ * pedidos do Claude vão por ela com id; se a aba some, a porta cai e o background fica sabendo na hora.
+ */
+export const BRIDGE_PORT = 'pxa-bridge'
+/** O mínimo de `runtime.Port` que a ponte usa. */
+export interface PortLike {
+  postMessage(msg: unknown): void
+  disconnect(): void
+  onMessage: { addListener(fn: (msg: unknown) => void): void }
+  onDisconnect: { addListener(fn: () => void): void }
+}
+export type PortReq = { t: 'req'; id: string; op: ReqOp; args: unknown }
+export type PortRes = { t: 'res'; id: string; res: BridgeReqResponse }
 
 export const ANNOTATOR_FILE = '/content-scripts/annotator.js'
 export const PROBE_FILE = '/component-probe.js'

@@ -7,7 +7,7 @@ import { clamp } from '@/lib/format'
 import { findTarget, type TargetRef } from '@/lib/resolve'
 
 export interface AskHighlight {
-  /** Abre o Destaque e devolve a resposta do dev. Rejeita `not-found` (DEST-05) ou `bad-args`. */
+  /** Abre o Destaque e devolve a resposta do dev. Lança na hora `not-found` (DEST-05) ou `bad-args`. */
   ask(args: unknown): Promise<HighlightAnswer>
   /** Fase de leitura do tick; devolve a escrita (DEST-07). */
   measure(): () => void
@@ -94,12 +94,13 @@ export function createAskHighlight(ui: UiHost, store: AnnotationStore): AskHighl
     }
   }
 
+  /** Lança na hora (`bad-args`/`not-found`) sem abrir nada: a ponte só avisa o scanner se o Destaque abriu. */
   function ask(args: unknown): Promise<HighlightAnswer> {
     const parsed = parse(args)
-    if (!parsed) return Promise.reject(new Error('bad-args'))
+    if (!parsed) throw new Error('bad-args')
     const find = finder(parsed.target)
     const target = find()
-    if (!target) return Promise.reject(new Error('not-found'))
+    if (!target) throw new Error('not-found')
     current?.finish('substituído')
 
     return new Promise<HighlightAnswer>((resolve) => {

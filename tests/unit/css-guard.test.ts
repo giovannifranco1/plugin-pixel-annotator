@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, test } from 'vitest'
-import { checkPreviewCss, CSS_MAX_BYTES, LABEL_MAX, MESSAGE_MAX, MIX_MAX, WHY_MAX } from '@/lib/css-guard'
+import { checkPreviewCss, CSS_MAX_BYTES, LABEL_MAX, MESSAGE_MAX, WHY_MAX } from '@/lib/css-guard'
 
 const ok = { ok: true }
 const refused = (reason: string) => ({ ok: false, reason })
@@ -65,6 +65,6 @@ describe('css-guard', () => {
   })
 
   test('SEGC-04 limites de texto do Seletor e das ferramentas', () => {
-    expect({ LABEL_MAX, WHY_MAX, MIX_MAX, MESSAGE_MAX }).toEqual({ LABEL_MAX: 40, WHY_MAX: 300, MIX_MAX: 500, MESSAGE_MAX: 500 })
+    expect({ LABEL_MAX, WHY_MAX, MESSAGE_MAX }).toEqual({ LABEL_MAX: 40, WHY_MAX: 300, MESSAGE_MAX: 500 })
   })
 })

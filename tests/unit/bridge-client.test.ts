@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { createBridgeClient, WAKE_MIN_GAP_MS, type BridgeStatus, type WebSocketLike } from '@/lib/bridge-client'
+import { createBridgeClient, toneOf, WAKE_MIN_GAP_MS, type BridgeStatus, type WebSocketLike } from '@/lib/bridge-client'
 import { BRIDGE_VERSION, CLOSE_DENIED, CLOSE_REPLACED, KEEPALIVE_MS, type BridgeMessage, type Req, type Res } from '@/lib/bridge-protocol'
 
 class FakeSocket implements WebSocketLike {
@@ -130,12 +130,12 @@ describe('bridge-client', () => {
     expect(await p).toEqual({ ok: false, reason: 'no-server' })
   })
 
-  test('CONE-07 queda reconecta com backoff 1s, 2s, 4s… até 30s sem pedir pareamento', async () => {
+  test('CONE-07 queda reconecta com backoff 1s, 2s, 4s e depois a cada 5s (servidor local volta rápido) sem pedir pareamento', async () => {
     const h = setup()
     await h.client.start()
     await h.welcome()
     h.last().drop()
-    const delays = [1000, 2000, 4000, 8000, 16000, 30000, 30000]
+    const delays = [1000, 2000, 4000, 5000, 5000, 5000]
     for (const ms of delays) {
       expect(h.client.status()).toEqual({ state: 'disconnected', retryInMs: ms, reason: 'server-gone' })
       const n = h.sockets.length
@@ -148,7 +148,7 @@ describe('bridge-client', () => {
       h.last().drop()
     }
     // sucesso zera o backoff
-    await vi.advanceTimersByTimeAsync(30000)
+    await vi.advanceTimersByTimeAsync(5000)
     await flush()
     await h.welcome()
     h.last().drop()
@@ -400,5 +400,19 @@ describe('bridge-client', () => {
   test('WebSocket real satisfaz WebSocketLike', () => {
     const make: (url: string) => WebSocketLike = (url) => new WebSocket(url)
     expect(typeof make).toBe('function')
+  })
+})
+
+describe('toneOf', () => {
+  test('CONX-01 uma cor por estado, a mesma nas Configurações e no Painel', () => {
+    const cases: Array<[BridgeStatus, string]> = [
+      [{ state: 'connected' }, 'ok'],
+      [{ state: 'connecting' }, 'wait'],
+      [{ state: 'disconnected', retryInMs: 1000, reason: 'server-gone' }, 'wait'],
+      [{ state: 'unpaired' }, 'idle'],
+      [{ state: 'disconnected', reason: 'replaced' }, 'alert'],
+      [{ state: 'disconnected', reason: 'version' }, 'alert'],
+    ]
+    for (const [s, tone] of cases) expect(toneOf(s)).toBe(tone)
   })
 })

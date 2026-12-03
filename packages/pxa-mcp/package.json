@@ -2,12 +2,47 @@
   "name": "pxa-mcp",
   "version": "0.1.0",
   "description": "Servidor MCP local do PixelAnnotator (PxA): liga o Claude Code às abas com o PxA ligado.",
+  "keywords": [
+    "mcp",
+    "claude-code",
+    "claude",
+    "pixelannotator",
+    "pxa",
+    "browser-extension",
+    "annotation"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/giovannifranco1/plugin-pixel-annotator.git",
+    "directory": "packages/pxa-mcp"
+  },
+  "homepage": "https://github.com/giovannifranco1/plugin-pixel-annotator/tree/main/packages/pxa-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/giovannifranco1/plugin-pixel-annotator/issues"
+  },
+  "author": "giovannifranco1",
   "type": "module",
-  "bin": { "pxa-mcp": "dist/index.mjs" },
-  "files": ["dist", "README.md"],
-  "engines": { "node": ">=20" },
+  "bin": {
+    "pxa-mcp": "dist/index.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "license": "MIT",
-  "scripts": { "build": "vite build" },
-  "dependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "ws": "^8.23.1", "zod": "^4.6.7" },
-  "devDependencies": { "@types/ws": "^8" }
+  "scripts": {
+    "build": "vite build",
+    "prepublishOnly": "vite build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/ws": "^8"
+  }
 }

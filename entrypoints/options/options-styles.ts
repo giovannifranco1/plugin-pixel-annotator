@@ -15,7 +15,7 @@ export const OPTIONS_STYLES = `
 html, body { margin: 0; background: var(--pxa-paper); }
 body {
   font: 13px/1.5 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  color: var(--pxa-ink); -webkit-font-smoothing: none;
+  color: var(--pxa-ink);
 }
 .pxa-page { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
 .pxa-page > header {

@@ -19,7 +19,8 @@ export const CLOSE_DENIED = 4003
 
 /**
  * Anotação sem Blobs (o print só viaja no `get`) e sem as Rodadas: o servidor não as lê; o `get` as
- * leva no markdown montado na aba (HIST-05). `variantCount` vai (list_annotations, QTDE-03).
+ * leva no markdown montado na aba (HIST-05). `variantCount` vai com a quantidade efetiva
+ * (campo legado ?? Variantes padrão do Perfil, VARV-01) para o list_annotations (QTDE-03).
  */
 export type BridgeAnnotation = Omit<Annotation, 'shot' | 'drawing' | 'variantRounds'> & { hasShot: boolean; hasDrawing: boolean }
 
@@ -50,9 +51,18 @@ export type Denied = { t: 'denied'; reason: DeniedReason }
 export type TabState = { t: 'tab-state'; tabId: number; origin: string; url: string; title: string; usedAt: number; annotations: BridgeAnnotation[] }
 export type TabGone = { t: 'tab-gone'; tabId: number }
 export type Sync = { t: 'sync'; tabs: Omit<TabState, 't'>[] }
+/** Mandar pro Claude no modo Canal (ENVI-04): o servidor vira isso em `notifications/claude/channel`. Sem resposta. */
+export type Send = { t: 'send'; origin: string; ids: string[] }
+/** Teto de ids por `send`: o roteador recusa acima disso (`bad-args`) e a aba manda em lotes (ENVI-04). */
+export const MAX_SEND_IDS = 100
 
 // Pedido/resposta correlacionados por `id`
-export type ReqOp = 'get' | 'highlight' | 'resolve' | 'reopen' | 'preview' | 'variants'
+export type ReqOp = 'get' | 'highlight' | 'resolve' | 'reopen' | 'preview' | 'variants' | 'status'
+
+/** Estado informado pelo Claude em `set_status` (SCAN-04): `args` do `status` = `{ id, state, message? }`. */
+export const CLAUDE_STATES = ['aguardando', 'parado', 'trabalhando'] as const
+export type ClaudeState = (typeof CLAUDE_STATES)[number]
+export const isClaudeState = (v: unknown): v is ClaudeState => (CLAUDE_STATES as readonly unknown[]).includes(v)
 export type Req = { t: 'req'; id: string; op: ReqOp; tabId: number; args: unknown }
 export type Res = { t: 'res'; id: string; ok: true; data: unknown } | { t: 'res'; id: string; ok: false; error: string }
 
@@ -62,13 +72,13 @@ export type Pong = { t: 'pong' }
 export type BridgeMessage =
   | Probe | ProbeOk | Pair | Paired | PairError
   | Hello | Welcome | Denied
-  | TabState | TabGone | Sync
+  | TabState | TabGone | Sync | Send
   | Req | Res
   | Ping | Pong
 
 const TYPES: ReadonlySet<string> = new Set([
   'probe', 'probe-ok', 'pair', 'paired', 'pair-error', 'hello', 'welcome', 'denied',
-  'tab-state', 'tab-gone', 'sync', 'req', 'res', 'ping', 'pong',
+  'tab-state', 'tab-gone', 'sync', 'send', 'req', 'res', 'ping', 'pong',
 ])
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>

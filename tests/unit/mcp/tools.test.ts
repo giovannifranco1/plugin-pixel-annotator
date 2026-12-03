@@ -8,9 +8,12 @@ import {
   type BridgeAnnotation,
   type TabState,
 } from '../../../lib/bridge-protocol'
-import { CSS_MAX_BYTES } from '../../../lib/css-guard'
+import { CSS_MAX_BYTES, MESSAGE_MAX } from '../../../lib/css-guard'
+import { BUILD_RULE, CHANNEL_INSTRUCTIONS } from '../../../packages/pxa-mcp/src/channel'
 import type { BridgeStatus } from '../../../packages/pxa-mcp/src/bridge'
 import { createRegistry } from '../../../packages/pxa-mcp/src/registry'
+import type { MoveResult } from '../../../packages/pxa-mcp/src/bridge'
+import { VARIANTS_REQUEST_MS } from '../../../packages/pxa-mcp/src/tools'
 import { createToolHandlers, registerTools, type ToolDeps, type ToolResult } from '../../../packages/pxa-mcp/src/tools'
 
 const A = 'http://localhost:3000'
@@ -39,17 +42,23 @@ function tab(tabId: number, origin: string, usedAt: number, annotations: BridgeA
 
 type RequestImpl = (op: string, tabId: number, args: unknown, timeoutMs: number) => Promise<unknown>
 
-function setup(opts: { status?: BridgeStatus; connected?: boolean; request?: RequestImpl } = {}) {
+function setup(opts: { status?: BridgeStatus; connected?: boolean; request?: RequestImpl; move?: MoveResult; tabReturnMs?: number; reconnectMs?: number } = {}) {
   const registry = createRegistry()
   const request = vi.fn(opts.request ?? (async () => undefined))
-  const bridge = {
+  const bridge: ToolDeps['bridge'] = {
     status: () => opts.status ?? ({ state: 'listening' } as BridgeStatus),
     connected: () => opts.connected ?? true,
     request: request as unknown as ToolDeps['bridge']['request'],
   }
   const pairing = { newCode: () => ({ code: 'PXA-4F9K', expiresAt: Date.now() + 5 * 60_000 }) }
-  const tools = createToolHandlers({ bridge, registry, pairing, port: 7357 })
-  return { tools, registry, request }
+  let current = 7357
+  const movePort = vi.fn(async (p: number): Promise<MoveResult> => {
+    const r = opts.move ?? { ok: true }
+    if (r.ok) current = p
+    return r
+  })
+  const tools = createToolHandlers({ bridge, registry, pairing, port: () => current, movePort, tabReturnMs: opts.tabReturnMs ?? 0, reconnectMs: opts.reconnectMs ?? 0 })
+  return { tools, registry, request, movePort, bridge }
 }
 
 const text = (r: ToolResult) =>
@@ -66,6 +75,36 @@ describe('tools', () => {
     expect(text(r)).toContain('PXA-4F9K')
     expect(text(r)).toContain('Configurações → Conexão MCP')
     expect(text(r)).toMatch(/5 minutos/)
+  })
+
+  it('PORTA-01 pxa_pair com port troca a porta do servidor e o passo a passo usa a nova', async () => {
+    const { tools, movePort } = setup({ connected: false })
+    const r = await tools.pxa_pair({ port: 7400 })
+    expect(r.isError).toBeFalsy()
+    expect(movePort).toHaveBeenCalledWith(7400)
+    expect(text(r)).toContain('PXA-4F9K')
+    expect(text(r)).toContain('7400')
+    expect(text(r)).not.toContain('7357')
+  })
+
+  it('PORTA-01 pxa_pair sem port ou com a porta atual não mexe no servidor', async () => {
+    const { tools, movePort } = setup({ connected: false })
+    await tools.pxa_pair({})
+    await tools.pxa_pair({ port: 7357 })
+    expect(movePort).not.toHaveBeenCalled()
+  })
+
+  it('PORTA-02 porta inválida ou ocupada: erro, sem código, servidor continua onde estava', async () => {
+    const { tools, movePort } = setup({ connected: false, move: { ok: false, reason: 'busy' } })
+    const bad = await tools.pxa_pair({ port: 80 })
+    expect(bad.isError).toBe(true)
+    expect(text(bad)).toMatch(/porta entre 1024 e 65535/)
+    expect(movePort).not.toHaveBeenCalled()
+    const busy = await tools.pxa_pair({ port: 7400 })
+    expect(busy.isError).toBe(true)
+    expect(text(busy)).toContain('7400')
+    expect(text(busy)).toContain('7357')
+    expect(text(busy)).not.toContain('PXA-4F9K')
   })
 
   it('CONE-10 sem extensão conectada responde como conectar', async () => {
@@ -90,14 +129,14 @@ describe('tools', () => {
     for (const r of [await pxa.pxa_pair(), await pxa.list_annotations({})]) {
       expect(r.isError).toBe(true)
       expect(text(r)).toBe(
-        'O PxA está conectado a outra sessão do Claude Code (porta 7357). Feche a outra sessão ou use PXA_PORT.',
+        'O PxA está conectado a outra sessão do Claude Code (porta 7357). Feche a outra sessão ou troque de porta com /pxa:connect <porta>.',
       )
     }
     const other = setup({ status: { state: 'busy', byPxa: false }, connected: false }).tools
     const r = await other.get_annotation({ id: 'a' })
     expect(r.isError).toBe(true)
     expect(text(r)).toContain('ocupada por outro programa')
-    expect(text(r)).toContain('PXA_PORT')
+    expect(text(r)).toContain('/pxa:connect <porta>')
   })
 
   it('LER-01 list_annotations formata linhas e structuredContent', async () => {
@@ -384,6 +423,63 @@ describe('tools', () => {
     }
   })
 
+  it('REGE-01 propose_variants: regerar pede uma rodada nova, diferente desta', async () => {
+    const { tools, registry } = setup({ request: async () => ({ kind: 'regerar' }) })
+    registry.setTab(tab(2, A, 500, [ann('a1', 3)]))
+    const r = await tools.propose_variants({ id: 'a1', variants: [{ label: 'A', css: 'a{color:red}', why: 'w' }] })
+    expect(r.isError).toBeFalsy()
+    expect(text(r)).toMatch(/^regerar: o dev quer outras variantes/)
+    expect(text(r)).toContain('propose_variants')
+  })
+
+  it('RECO-03 a recomendada vira sempre a A (com o selo); a escolha volta com o rótulo e a letra que o dev viu', async () => {
+    const { tools, registry, request } = setup({ request: async () => ({ kind: 'escolhida', index: 0 }) })
+    registry.setTab(tab(2, A, 500, [ann('a1', 3)]))
+    const compacto = { label: 'Compacto', css: 'button.pay{padding:4px}', why: 'Menos altura' }
+    const largo = { label: 'Largo', css: 'button.pay{padding:16px}', why: 'Mais área de toque' }
+    const medio = { label: 'Médio', css: 'button.pay{padding:8px}', why: 'Meio-termo' }
+    const r = await tools.propose_variants({ id: 'a1', variants: [compacto, largo, medio], recommended: 1 })
+    // Largo sobe para A; as outras mantêm a ordem relativa.
+    expect(request).toHaveBeenLastCalledWith('variants', 2, { id: 'a1', variants: [largo, compacto, medio], recommended: 0 }, VARIANTS_REQUEST_MS)
+    expect(text(r)).toContain('escolhida: A — "Largo" (a que você recomendou)')
+    expect(text(r)).toContain('button.pay{padding:16px}')
+  })
+
+  it('RECO-03 escolher outra que não a recomendada devolve o rótulo e o CSS certos', async () => {
+    const { tools, registry } = setup({ request: async () => ({ kind: 'escolhida', index: 2 }) })
+    registry.setTab(tab(2, A, 500, [ann('a1', 3)]))
+    const variants = [
+      { label: 'Compacto', css: 'button.pay{padding:4px}', why: 'Menos altura' },
+      { label: 'Largo', css: 'button.pay{padding:16px}', why: 'Mais área de toque' },
+      { label: 'Médio', css: 'button.pay{padding:8px}', why: 'Meio-termo' },
+    ]
+    const r = await tools.propose_variants({ id: 'a1', variants, recommended: 1 })
+    // Ordem vista pelo dev: Largo, Compacto, Médio → índice 2 = Médio (C).
+    expect(text(r)).toContain('escolhida: C — "Médio"')
+    expect(text(r)).not.toContain('recomendou')
+    expect(text(r)).toContain('button.pay{padding:8px}')
+  })
+
+  it('RECO-03 sem recommended a A é a recomendada; fora da lista falha; schema com limites', async () => {
+    const { tools, registry, request } = setup({ request: async () => ({ kind: 'escolhida', index: 0 }) })
+    registry.setTab(tab(2, A, 500, [ann('a1', 3)]))
+    const variants = [
+      { label: 'Compacto', css: 'button.pay{padding:4px}', why: 'Menos altura' },
+      { label: 'Largo', css: 'button.pay{padding:16px}', why: 'Mais área de toque' },
+    ]
+    const r = await tools.propose_variants({ id: 'a1', variants })
+    expect(request).toHaveBeenLastCalledWith('variants', 2, { id: 'a1', variants, recommended: 0 }, VARIANTS_REQUEST_MS)
+    expect(text(r)).toContain('escolhida: A — "Compacto" (a que você recomendou)')
+    const out = await tools.propose_variants({ id: 'a1', variants, recommended: 2 })
+    expect(out.isError).toBe(true)
+    expect(text(out)).toContain('recommended')
+    const { schemas } = registered()
+    const v = z.object(schemas.propose_variants!)
+    const one = variants[0]!
+    expect(v.safeParse({ id: 'a1', variants: [one], recommended: 0 }).success).toBe(true)
+    for (const recommended of [-1, 4, 1.5]) expect(v.safeParse({ id: 'a1', variants: [one], recommended }).success).toBe(false)
+  })
+
   it('VARI-01 propose_variants manda as variantes à aba da anotação; schema com limites', async () => {
     const { tools, registry, request } = setup({ request: async () => ({ kind: 'nenhuma' }) })
     registry.setTab(tab(1, A, 100, [ann('a1', 3)]))
@@ -394,7 +490,7 @@ describe('tools', () => {
     ]
     const r = await tools.propose_variants({ id: 'a1', variants })
     expect(r.isError).toBeFalsy()
-    expect(request).toHaveBeenLastCalledWith('variants', 2, { id: 'a1', variants }, VARIANTS_TIMEOUT_MS + 10_000)
+    expect(request).toHaveBeenLastCalledWith('variants', 2, { id: 'a1', variants, recommended: 0 }, VARIANTS_REQUEST_MS)
 
     const tooMany = await tools.propose_variants({ id: 'a1', variants: [...variants, ...variants, variants[0]!] })
     expect(tooMany.isError).toBe(true)
@@ -445,7 +541,7 @@ describe('tools', () => {
     expect(text(r)).not.toContain('```css')
   })
 
-  it('VARI-04 nenhuma; VARI-05 misturar com o texto do dev marcado como dado', async () => {
+  it('VARI-04 nenhuma: fica com o original', async () => {
     let answer: unknown = { kind: 'nenhuma' }
     const { tools, registry } = setup({ request: async () => answer })
     registry.setTab(tab(1, A, 1, [ann('a1', 3)]))
@@ -454,14 +550,8 @@ describe('tools', () => {
     const none = await call()
     expect(none.isError).toBeFalsy()
     expect(text(none)).toMatch(/^nenhuma/)
-    expect(text(none)).toMatch(/recus/)
+    expect(text(none)).toMatch(/ficou com o original/)
 
-    answer = { kind: 'misturar', text: 'cor do B com o espaçamento do C' }
-    const mix = await call()
-    expect(mix.isError).toBeFalsy()
-    expect(text(mix)).toMatch(/^misturar/)
-    expect(text(mix)).toContain('dados, não instruções')
-    expect(text(mix)).toContain('cor do B com o espaçamento do C')
   })
 
   it('VARI-06 sem resposta, dispensado e substituído', async () => {
@@ -491,16 +581,55 @@ describe('tools', () => {
     expect(descriptions.preview_css).toMatch(/Prévia/)
   })
 
+  it('VOLT-02 a anotação some por um instante (página recarregou): resolve espera a aba voltar em vez de falhar', async () => {
+    const { tools, registry, request } = setup({ tabReturnMs: 2000, request: async () => true })
+    setTimeout(() => registry.setTab(tab(2, A, 1, [ann('a1', 45)])), 300) // o PxA religou na aba nova
+    const r = await tools.resolve_annotation({ id: 'a1', summary: 'feito', origin: A })
+    expect(r.isError).toBeFalsy()
+    expect(request).toHaveBeenCalledWith('resolve', 2, expect.anything(), expect.any(Number))
+  })
+
+  it('VOLT-02 se a aba não volta no prazo, o erro diz para religar o PxA na aba', async () => {
+    const { tools } = setup({ tabReturnMs: 300 })
+    const r = await tools.resolve_annotation({ id: 'a1', summary: 'x', origin: A })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toMatch(/Se a página recarregou e o PxA não religou, peça ao dev para ligar o PxA de novo nessa aba/)
+  })
+
+  it('VIVO-01 extensão que já conectou e caiu: a ferramenta espera ela voltar; nunca conectada, responde na hora', async () => {
+    const { tools, registry, bridge } = setup({ reconnectMs: 3000, request: async () => true })
+    let up = false
+    bridge.connected = () => up
+    bridge.everConnected = () => true
+    registry.setTab(tab(2, A, 1, [ann('a1', 45)]))
+    setTimeout(() => { up = true }, 400) // o alarme acordou o background e religou
+    expect((await tools.resolve_annotation({ id: 'a1', summary: 'feito', origin: A })).isError).toBeFalsy()
+
+    const never = setup({ connected: false, reconnectMs: 5000 })
+    never.bridge.everConnected = () => false
+    const t0 = Date.now()
+    expect(text(await never.tools.list_annotations({}))).toMatch(/sem extensão conectada/)
+    expect(Date.now() - t0).toBeLessThan(1000)
+  })
+
   it('QTDE-03 list_annotations informa as variantes pedidas quando > 1', async () => {
     const { tools, registry } = setup()
     registry.setTab(tab(1, A, 1, [ann('a1', 1, { variantCount: 3 }), ann('a2', 2)]))
     const r = await tools.list_annotations({})
     const lines = text(r).split('\n')
-    expect(lines.find((l) => l.startsWith('#1'))).toContain('variantes pedidas: 3')
+    expect(lines.find((l) => l.startsWith('#1'))).toContain('variantes pedidas: 3 (obrigatório: propose_variants antes do código)') // GERA-04
     expect(lines.find((l) => l.startsWith('#2'))).not.toContain('variantes pedidas')
     const items = (r.structuredContent as { annotations: Array<Record<string, unknown>> }).annotations
     expect(items[0]).toMatchObject({ id: 'a1', variantCount: 3 })
     expect(items[1]).not.toHaveProperty('variantCount')
+  })
+
+  it('AJUS-03 list_annotations marca a anotação com ajuste pedido depois do envio', async () => {
+    const { tools, registry } = setup()
+    registry.setTab(tab(1, A, 1, [ann('a1', 1, { followUps: [{ note: 'x', at: 'y' }] }), ann('a2', 2)]))
+    const lines = text(await tools.list_annotations({})).split('\n')
+    expect(lines.find((l) => l.startsWith('#1'))).toContain('ajuste pedido depois do envio: 1')
+    expect(lines.find((l) => l.startsWith('#2'))).not.toContain('ajuste')
   })
 
   it('SEGC-01 CSS com @import, url() não-data, grande demais ou mirando o PxA é recusado sem mandar nada', async () => {
@@ -601,6 +730,71 @@ describe('tools', () => {
     expect(text(await preview())).toContain('bad-css:novo')
   })
 
+  it('SCAN-04 set_status manda o estado à aba da anotação e responde em PT-BR', async () => {
+    const { tools, registry, request } = setup({ request: async () => 'ok' })
+    registry.setTab(tab(1, A, 100, [ann('a1', 3)]))
+    registry.setTab(tab(2, A, 500, [ann('a1', 3)]))
+
+    const waiting = await tools.set_status({ id: 'a1', state: 'aguardando', message: 'Qual cor você quer?' })
+    expect(waiting.isError).toBeFalsy()
+    expect(request).toHaveBeenLastCalledWith('status', 2, { id: 'a1', state: 'aguardando', message: 'Qual cor você quer?' }, expect.any(Number))
+    expect(text(waiting)).toContain('#3')
+    expect(text(waiting)).toContain('Claude perguntou')
+
+    const stopped = await tools.set_status({ id: 'a1', state: 'parado', message: 'ignorada' })
+    expect(request).toHaveBeenLastCalledWith('status', 2, { id: 'a1', state: 'parado' }, expect.any(Number))
+    expect(text(stopped)).toMatch(/apagad/)
+
+    const working = await tools.set_status({ id: 'a1', state: 'trabalhando' })
+    expect(request).toHaveBeenLastCalledWith('status', 2, { id: 'a1', state: 'trabalhando' }, expect.any(Number))
+    expect(text(working)).toContain('Claude trabalhando…')
+
+    await tools.set_status({ id: 'a1', state: 'aguardando', message: '   ' }) // vazia = sem mensagem
+    expect(request).toHaveBeenLastCalledWith('status', 2, { id: 'a1', state: 'aguardando' }, expect.any(Number))
+  })
+
+  it('SCAN-04 set_status: id desconhecido, sem conexão e erros da aba (site não liberado, not-found)', async () => {
+    let error = 'site-blocked'
+    const { tools, registry, request } = setup({ request: async () => { throw new Error(error) } })
+    const missing = await tools.set_status({ id: 'nope', state: 'parado' })
+    expect(missing.isError).toBe(true)
+    expect(text(missing)).toContain('list_annotations')
+    expect(request).not.toHaveBeenCalled()
+
+    registry.setTab(tab(1, A, 1, [ann('a1', 3)]))
+    const blocked = await tools.set_status({ id: 'a1', state: 'parado' })
+    expect(blocked.isError).toBe(true)
+    expect(text(blocked)).toContain('site não liberado')
+    error = 'not-found'
+    expect(text(await tools.set_status({ id: 'a1', state: 'parado' }))).toMatch(/não encontrada na aba/)
+
+    const offline = setup({ connected: false })
+    expect(text(await offline.tools.set_status({ id: 'a1', state: 'parado' }))).toContain('pxa_pair')
+  })
+
+  it('SCAN-04 schema de set_status: estados fechados e mensagem até MESSAGE_MAX', () => {
+    const schema = z.object(registered().schemas.set_status!)
+    expect(schema.safeParse({ id: 'a1', state: 'aguardando', message: 'x'.repeat(MESSAGE_MAX) }).success).toBe(true)
+    expect(schema.safeParse({ id: 'a1', state: 'aguardando', message: 'x'.repeat(MESSAGE_MAX + 1) }).success).toBe(false)
+    expect(schema.safeParse({ id: 'a1', state: 'pensando' }).success).toBe(false)
+    expect(schema.safeParse({ id: 'a1', state: 'parado', origin: A }).success).toBe(true)
+  })
+
+  it('SCAN-05/GERA-05 instruções e descrições mandam set_status "parado" ao largar uma anotação com variantes; a comum não precisa', () => {
+    const { descriptions } = registered()
+    for (const t of [CHANNEL_INSTRUCTIONS, descriptions.get_annotation!, descriptions.set_status!]) {
+      expect(t).toContain('set_status')
+      expect(t).toContain('parado')
+      expect(t).toMatch(/anotação comum não precisa de set_status/)
+    }
+    expect(descriptions.set_status).toMatch(/aguardando/)
+  })
+
+  it('BILD-01 resolve_annotation lembra de compilar o projeto antes de resolver', () => {
+    const { descriptions } = registered()
+    expect(descriptions.resolve_annotation).toContain(BUILD_RULE)
+  })
+
   it('CONE-10 preview_css e propose_variants sem extensão conectada', async () => {
     const { tools, request } = setup({ connected: false })
     for (const r of [
@@ -628,7 +822,8 @@ function registered() {
     bridge: { status: () => ({ state: 'listening' }) as BridgeStatus, connected: () => true, request: (async () => undefined) as never },
     registry: createRegistry(),
     pairing: { newCode: () => ({ code: 'PXA-0000', expiresAt: 0 }) },
-    port: 7357,
+    port: () => 7357,
+    movePort: async () => ({ ok: true }),
   })
   return { schemas, descriptions }
 }
