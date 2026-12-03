@@ -75,6 +75,18 @@ describe('exporter', () => {
     expect(store.isDirty()).toBe(true)
   })
 
+  test('COPI-01 copyMarkdown com ids copia só aquelas anotações, com a contagem certa', async () => {
+    const writeText = vi.fn(async (_text: string) => {})
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const second = store.list()[1]!
+    expect(await copyMarkdown(ui, store, [second.id])).toBe(true)
+    const md = writeText.mock.calls[0]![0]
+    expect(md).toContain('· 1 ajuste visual')
+    expect(md).toContain(`- **#${second.number}** `)
+    expect(md).not.toContain('- **#1** ')
+    expect(toast()).toBe(`Anotação ${second.number} copiada`)
+  })
+
   test('caso limite: clipboard ausente/negado → toast sugerindo o .zip', async () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('NotAllowedError') } } })
     expect(await copyMarkdown(ui, store)).toBe(false)

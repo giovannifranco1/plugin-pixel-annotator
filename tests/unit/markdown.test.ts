@@ -142,27 +142,32 @@ describe('markdown', () => {
     const B = { label: 'Compacto', why: 'menos espaço', css: '.card-footer {\n  padding: 4px;\n}' }
     const C = { label: 'Quebra', why: 'botões empilhados', css: '.card-footer { flex-wrap: wrap; }' }
     const rounds: VariantRound[] = [
-      { at: at(10, 0), requested: 2, variants: [A, B, C], outcome: { kind: 'misturar', text: 'cor do A\ncom o espaço do B' } },
+      { at: at(10, 0), requested: 2, variants: [A, B, C], outcome: { kind: 'regerar' } },
       { at: at(10, 7), requested: 2, variants: [A, B], outcome: { kind: 'escolhida', index: 1 } },
     ]
 
+    test('AJUS-02 ajustes pedidos depois do envio: seção numerada com o resumo; no compacto, o último', () => {
+      const followUps = [{ note: 'mais largo', at: '2026-12-03T10:00:00.000Z', after: 'centralizei' }, { note: 'agora azul', at: '2026-12-03T11:00:00.000Z' }]
+      const md = section(annotation(1, { followUps }))
+      expect(md).toContain('**Ajustes pedidos depois do envio** (o último é o pedido atual; a nota acima é o pedido original):\n\n1. Depois de "centralizei": mais largo\n2. agora azul\n')
+      expect(section(annotation(1))).not.toContain('Ajustes pedidos')
+      expect(renderCompactMarkdown([annotation(1, { followUps, component: null })], meta)).toContain('  Ajuste pedido: agora azul')
+    })
+
     test('QTDE-03 linha "Variantes pedidas" só quando o dev pediu mais de 1', () => {
-      expect(section(annotation(1, { variantCount: 3 }))).toContain('- **Variantes pedidas:** 3\n')
+      expect(section(annotation(1, { variantCount: 3 }))).toContain('- **Variantes pedidas:** 3 (obrigatório: proponha 3 variantes com propose_variants antes de mexer no código; não pergunte ao dev, ele escolhe no PxA)\n') // GERA-04
       expect(section(annotation(1))).not.toContain('Variantes')
       expect(section(annotation(1, { variantCount: 1 }))).not.toContain('Variantes')
       expect(renderCompactMarkdown([annotation(1, { variantCount: 3, component: null })], meta)).toContain('· `[data-testid="cliente-card"] > div.card-footer` · 3 variantes pedidas\n')
       expect(renderCompactMarkdown([annotation(1)], meta)).not.toContain('variantes')
     })
 
-    test('HIST-03 seção Variantes lista as rodadas com rótulo, porquê, CSS em bloco, escolhida e Misturar…', () => {
+    test('HIST-03 seção Variantes lista as rodadas com rótulo, porquê, CSS em bloco e escolhida', () => {
       const md = section(annotation(1, { variantCount: 2, variantRounds: rounds }))
       expect(md).toContain([
         '### Variantes',
         '',
-        '**Rodada 1** · 02/12/2026 10:00 · 3 variantes (o dev pediu 2) · misturar',
-        '',
-        '> cor do A',
-        '> com o espaço do B',
+        '**Rodada 1** · 02/12/2026 10:00 · 3 variantes (o dev pediu 2) · pediu outras',
         '',
         '**A — Mais ar:** padding maior no rodapé',
         '',
@@ -203,10 +208,11 @@ describe('markdown', () => {
 
     test('HIST-03 desfechos sem escolha aparecem por extenso', () => {
       const one = (outcome: VariantRound['outcome']) => section(annotation(1, { variantRounds: [{ at: at(9, 5), requested: 1, variants: [A], outcome }] }))
-      expect(one({ kind: 'nenhuma' })).toContain('**Rodada 1** · 02/12/2026 09:05 · 1 variante · nenhuma serviu\n')
+      expect(one({ kind: 'nenhuma' })).toContain('**Rodada 1** · 02/12/2026 09:05 · 1 variante · ficou com o original\n')
       expect(one({ kind: 'sem resposta' })).toContain('· 1 variante · sem resposta\n')
       expect(one({ kind: 'dispensado' })).toContain('· 1 variante · dispensada\n')
       expect(one({ kind: 'substituído' })).toContain('· 1 variante · substituída por outra rodada\n')
+      expect(one({ kind: 'regerar' })).toContain('· 1 variante · pediu outras\n') // REGE-01
     })
 
     test('HIST-03 CSS com crases continua cercado', () => {
@@ -225,7 +231,7 @@ describe('markdown', () => {
       expect(md).toContain('\n  **Variantes:** 2 rodadas · última: escolhida B "Compacto"\n')
       expect(md).not.toContain('padding: 4px')
       const single = renderCompactMarkdown([annotation(1, { variantRounds: [rounds[0]!] })], meta)
-      expect(single).toContain('\n  **Variantes:** 1 rodada · última: misturar\n')
+      expect(single).toContain('\n  **Variantes:** 1 rodada · última: pediu outras\n')
     })
 
     test('HIST-03 sem rodadas, sem seção (export anterior inalterado)', () => {

@@ -43,12 +43,13 @@ export async function exportZip(ui: UiHost, store: AnnotationStore, now = new Da
   }
 }
 
-/** Copia a versão compacta do feedback (EXPO-03). Não conta como exportado. Devolve se deu certo. */
-export async function copyMarkdown(ui: UiHost, store: AnnotationStore): Promise<boolean> {
+/** Copia a versão compacta do feedback (EXPO-03) de todas as anotações, ou só das `ids` (COPI-01: botão do item). Não conta como exportado. Devolve se deu certo. */
+export async function copyMarkdown(ui: UiHost, store: AnnotationStore, ids?: readonly string[]): Promise<boolean> {
   try {
     if (!navigator.clipboard?.writeText) throw new Error('clipboard indisponível')
-    await navigator.clipboard.writeText(renderCompactMarkdown(store.list(), { origin: origin() }))
-    showToast(ui, 'Markdown copiado')
+    const list = ids ? store.list().filter((a) => ids.includes(a.id)) : store.list()
+    await navigator.clipboard.writeText(renderCompactMarkdown(list, { origin: origin() }))
+    showToast(ui, ids && list.length === 1 ? `Anotação ${list[0]!.number} copiada` : 'Markdown copiado')
     return true
   } catch {
     showToast(ui, 'Não consegui copiar. Use Exportar .zip.')

@@ -5,7 +5,7 @@ import { originalShotName, shotName } from './export-names'
 import { OUTER_HTML_LIMIT } from './outer-html'
 import { hostOf, pad, plural, variantLetter } from './format'
 import { errorCountLabel, errorText } from './error-log'
-import type { PageError, RoundOutcome, VariantRound } from './types'
+import { wantsVariants, type PageError, type RoundOutcome, type VariantRound } from './types'
 
 export interface MarkdownMeta {
   origin: string
@@ -90,17 +90,29 @@ function resolvedLine(a: Annotation, blank = false): string[] {
 export function outcomeText(o: RoundOutcome): string {
   switch (o.kind) {
     case 'escolhida': return `escolhida: ${variantLetter(o.index)}`
-    case 'nenhuma': return 'nenhuma serviu'
-    case 'misturar': return 'misturar'
+    case 'nenhuma': return 'ficou com o original'
+    case 'regerar': return 'pediu outras'
     case 'sem resposta': return 'sem resposta'
     case 'dispensado': return 'dispensada'
     case 'substituído': return 'substituída por outra rodada'
   }
 }
 
-/** Linha "Variantes pedidas" (QTDE-03): só quando o dev pediu mais de 1. */
+/** AJUS-02: ajustes que o dev pediu depois de Resolvida; o último é o que vale agora. */
+function followUpLines(a: Annotation): string[] {
+  if (!a.followUps?.length) return []
+  return [
+    '**Ajustes pedidos depois do envio** (o último é o pedido atual; a nota acima é o pedido original):',
+    '',
+    ...a.followUps.map((f, i) => `${i + 1}. ${f.after ? `Depois de "${f.after}": ` : ''}${f.note.split('\n').join('\n   ')}`),
+    '',
+  ]
+}
+
+/** Linha "Variantes pedidas" (QTDE-03): só quando o dev pediu mais de 1; GERA-04: diz que é obrigatório, sem perguntar. */
 function requestedLine(a: Annotation): string[] {
-  return (a.variantCount ?? 1) > 1 ? [`- **Variantes pedidas:** ${a.variantCount}`] : []
+  const n = a.variantCount ?? 1
+  return n > 1 ? [`- **Variantes pedidas:** ${n} (obrigatório: proponha ${n} variantes com propose_variants antes de mexer no código; não pergunte ao dev, ele escolhe no PxA)`] : []
 }
 
 function roundLines(r: VariantRound, n: number): string[] {
@@ -108,14 +120,13 @@ function roundLines(r: VariantRound, n: number): string[] {
   const asked = r.requested !== r.variants.length ? ` (o dev pediu ${r.requested})` : ''
   const chosen = r.outcome.kind === 'escolhida' ? r.outcome.index : -1
   const lines = [`**Rodada ${n}** · ${formatDateTime(new Date(r.at))} · ${count}${asked} · ${outcomeText(r.outcome)}`, '']
-  if (r.outcome.kind === 'misturar') lines.push(...r.outcome.text.split('\n').map((l) => `> ${l}`), '')
   r.variants.forEach((v, i) => {
     lines.push(`**${variantLetter(i)} — ${v.label}${i === chosen ? ' (escolhida)' : ''}:** ${v.why}`, '', fenced(v.css, 'css'), '')
   })
   return lines
 }
 
-/** Seção "Variantes" (HIST-03/05): rodadas com o CSS de cada variante, a escolhida e o Misturar…. */
+/** Seção "Variantes" (HIST-03/05): rodadas com o CSS de cada variante, e a escolhida. */
 function variantLines(a: Annotation): string[] {
   if (!a.variantRounds?.length) return []
   return ['### Variantes', '', ...a.variantRounds.flatMap((r, i) => roundLines(r, i + 1))]
@@ -156,6 +167,7 @@ export function section(a: Annotation, opts: SectionOptions = {}): string {
     '',
     fenced(a.note, 'text'),
     '',
+    ...followUpLines(a),
     ...errorLines(a),
     '**CSS relevante:**',
     '',
@@ -202,8 +214,10 @@ export function renderCompactMarkdown(annotations: readonly Annotation[], meta: 
     }
     where.push(inlineCode(a.selector))
     if (a.errors?.length) where.push(errorCountLabel(a.errors.length))
-    if ((a.variantCount ?? 1) > 1) where.push(`${a.variantCount} variantes pedidas`)
+    if (wantsVariants(a)) where.push(`${a.variantCount} variantes pedidas`)
     lines.push(`- **#${a.number}** ${a.note.split('\n').join('\n  ')}`, `  ${where.join(' · ')}`)
+    const last = a.followUps?.at(-1)
+    if (last) lines.push(`  Ajuste pedido: ${last.note.split('\n').join('\n  ')}`) // AJUS-02
     for (const l of [...resolvedLine(a), ...compactRoundsLine(a.variantRounds)]) lines.push(`  ${l.split('\n').join('\n  ')}`)
   }
   return lines.join('\n') + '\n'
