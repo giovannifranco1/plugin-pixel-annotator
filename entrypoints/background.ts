@@ -1,7 +1,8 @@
 import { createBridgeClient } from '@/lib/bridge-client'
 import { createBridgeRouter, type BridgeRouter } from '@/lib/bridge-router'
 import { createCaptureQueue } from '@/lib/capture-queue'
-import { ANNOTATOR_FILE, BLOCKED_TITLE, BRIDGE_PORT, DEFAULT_TITLE, PROBE_FILE, type PortLike, type PxaMessage, type ToggleResponse } from '@/lib/messages'
+import { setLocale } from '@/lib/i18n'
+import { ANNOTATOR_FILE, blockedTitle, BRIDGE_PORT, DEFAULT_TITLE, PROBE_FILE, type PortLike, type PxaMessage, type ToggleResponse } from '@/lib/messages'
 import { defaultProfile, type Profile } from '@/lib/profile'
 import { createProfileStorage, type ProfileArea } from '@/lib/profile-storage'
 
@@ -48,9 +49,11 @@ function startBridge(): BridgeRouter {
   })
   void (async () => {
     profile = await storage.load()
+    setLocale(profile.locale) // IDIO-04: título do ícone no idioma do perfil
     storage.onChange((next) => {
       const prev = profile
       profile = next
+      setLocale(next.locale)
       router.profileChanged(prev, next)
     })
     await client.start()
@@ -100,7 +103,7 @@ export async function toggle(tabId: number, quiet = false): Promise<void> {
     }
   } catch {
     // VOLT-01: religar sozinho depois de um reload pode falhar sem culpa da página (ex.: navegou para outra origem).
-    return quiet ? undefined : setBadge(tabId, '!', BLOCKED_TITLE)
+    return quiet ? undefined : setBadge(tabId, '!', blockedTitle())
   }
   await setBadge(tabId, '', DEFAULT_TITLE)
 }

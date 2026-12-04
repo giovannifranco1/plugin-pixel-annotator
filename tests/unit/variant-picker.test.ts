@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { setLocale } from '@/lib/i18n'
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
 import { createVariantPicker, type VariantPicker } from '@/entrypoints/annotator.content/ui/variant-picker'
 import { createPreviewSheet, type PreviewSheet } from '@/entrypoints/annotator.content/preview-sheet'
@@ -548,3 +549,26 @@ describe('variant-picker: fila de variantes (FILA-01..04)', () => {
   })
 })
 
+
+describe('IDIO-04 Seletor de variantes em inglês', () => {
+  afterEach(() => setLocale('pt'))
+  test('IDIO-04 Prévia e rodada de variantes em inglês', () => {
+    setLocale('en')
+    layout(new DOMRect(100, 200, 300, 40))
+    const p = setup()
+    void p.preview(target(), { css: '#alvo { color: red }', message: 'red' })
+    expect(win()!.querySelector('.pxa-variants-title')!.textContent).toBe('Claude preview')
+    const footer = () => win()!.querySelector('.pxa-variant-actions')!
+    expect([...footer().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Adjust…', 'OK'])
+    expect(win()!.getAttribute('aria-label')).toBe('Variant picker')
+    p.dismiss()
+    void p.variants(target(), { variants: VARIANTS, requested: 3, recommended: 1, number: 7 })
+    expect(win()!.querySelector('.pxa-variants-title')!.textContent).toBe('Choose your power-up · #7')
+    expect([...footer().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Original', 'Regenerate', 'Cancel', 'Choose'])
+    expect(win()!.querySelector('.pxa-variant-badge')!.textContent).toBe('Recommended')
+    expect(win()!.querySelector('.pxa-variant-hint')!.textContent).toBe('1–3 switch · 0 original · Enter chooses')
+    click(button('Regenerate'))
+    expect(confirmText()).toBe('Ask Claude for 3 new variants?')
+    expect(!!button('Confirm') && !!button('Back')).toBe(true)
+  })
+})

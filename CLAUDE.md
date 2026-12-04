@@ -4,7 +4,7 @@ Extensão Chrome + Firefox (WXT, Manifest V3, TypeScript) para anotar elementos 
 
 ## Convenções
 
-- Idioma: specs, docs e UI em PT-BR com acentuação; código em inglês.
+- Idioma: specs e docs em PT-BR com acentuação; código em inglês. UI e export em inglês por padrão, com Português em Configurações → Perfil → Idioma: todo texto visível passa por `defineMessages(en, pt)` de `lib/i18n.ts`, nunca resolvido no topo do módulo (IDIO, STATE 2026-12-03).
 - Branching: gitflow clássico (git-flow-next).
 - Scopes de commit: `content`, `background`, `capture`, `export`, `ui`, `build`, `specs`, `mcp`.
 - Comandos (criados no scaffold): `npm run dev` (Chrome), `npm run dev:firefox`, `npm test`, `npm run test:e2e`.

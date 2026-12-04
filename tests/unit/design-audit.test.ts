@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest'
 import {
-  auditHeadline, buildAuditReport, colorDistance, findingNote, flagTexts, isOnScale, normalizeColor, parsePx, scaleNeighbors,
-  type AuditSample, type SpacingProp,
+  auditHeadline, buildAuditReport, colorDistance, findingNote, flagTexts, isOnScale, normalizeColor, parsePx, scaleNeighbors, scaleNotice,
+  type AuditEntry, type AuditReport, type AuditSample, type SpacingProp,
 } from '@/lib/design-audit'
+import { setLocale } from '@/lib/i18n'
 
 const sample = (s: Partial<Omit<AuditSample, 'spacings'>> & { spacings?: Array<[SpacingProp, string]> } = {}): AuditSample => ({
   background: '', colors: [], fontSize: '', fontFamily: '', area: 100, ...s, spacings: (s.spacings ?? []).map(([prop, value]) => ({ prop, value })),
@@ -155,4 +156,17 @@ describe('design-audit', () => {
     expect(flagTexts('color', one(r.colors, '#7a7a7a'), 4)).toEqual(['parecida com #777777 (30×)'])
     expect(flagTexts('spacing', one(r.spacings, '13px'), 4)).toEqual(['fora da escala de 4px'])
   })
+})
+
+test('IDIO-04 Raio-X em inglês: cabeçalho, aviso de escala e nota do Achado', () => {
+  setLocale('en')
+  try {
+    const r = { scale: 4, colors: [], fontSizes: [], families: [], spacings: [], offScale: 0, scaleFit: 0.3 } as unknown as AuditReport
+    expect(auditHeadline(r)).toBe('No findings · 0 colors · 0 font sizes · 0 families · 0 spacing values off the 4px scale')
+    expect(scaleNotice(r)).toBe('Only 30% of spacing values follow the 4px scale: the page may use another scale.')
+    const e = { value: '13px', count: 2, flags: ['off-scale'], props: ['gap'], suggestion: 'use 12px or 14px' } as unknown as AuditEntry
+    expect(findingNote('spacing', e, 4)).toBe('[Raio-X] spacing value 13px (gap) off the 4px scale: use 12px or 14px (2 elements)')
+  } finally {
+    setLocale('pt')
+  }
 })

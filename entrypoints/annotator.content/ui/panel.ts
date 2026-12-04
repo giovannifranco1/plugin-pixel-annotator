@@ -9,6 +9,149 @@ import { isSent, pendingFollowUp, wantsVariants, wentToClaude, type VariantRound
 import type { KeptPreview, PreviewSheet } from '../preview-sheet'
 import type { ScanState } from './scanner'
 import type { BridgeStatus } from '@/lib/messages'
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages({
+  connected: 'Connected to Claude',
+  connecting: 'Connecting to Claude…',
+  unpaired: 'Bridge not paired — see Settings',
+  retrying: 'No connection to Claude — retrying',
+  disconnected: 'Bridge disconnected — see Settings',
+  sendOpen: 'Send the open annotations to Claude',
+  actions: 'Actions',
+  actionsNews: 'Actions (new updates)',
+  panelLabel: 'PxA annotations',
+  expand: 'Expand panel',
+  collapse: 'Collapse panel',
+  changelog: 'Changelog',
+  changelogTitle: 'What changed in each PxA version',
+  newVersion: 'New version',
+  present: 'Present',
+  presentTitle: 'Step through the annotations one by one (← →, Esc exits)',
+  import: 'Import .zip',
+  importTitle: 'Open a .zip exported by another PxA',
+  export: 'Export .zip',
+  exportTitle: 'Download feedback.md, pxa.json and the screenshots',
+  settings: 'Settings',
+  settingsTitle: 'Open the PxA settings',
+  edit: 'Edit',
+  editTitle: (n: number) => `Edit the note of annotation ${n}`,
+  draw: 'Draw on screenshot',
+  drawTitle: (n: number) => `Draw on the screenshot of annotation ${n}`,
+  reopen: 'Reopen',
+  reopenTitle: (n: number) => `Reopen annotation ${n}`,
+  delete: 'Delete',
+  deleteTitle: (n: number) => `Delete annotation ${n}`,
+  variants: 'Generate variants',
+  variantsTitle: (n: number) => `Claude proposes variants for annotation ${n} before touching the code`,
+  confirmClear: (n: number) => `Delete ${plural(n, 'annotation', 'annotations')}?`,
+  yes: 'Yes',
+  no: 'No',
+  sendToClaude: 'Send to Claude',
+  copyMarkdown: 'Copy markdown',
+  clearAll: 'Clear all',
+  goToElement: 'Go to element',
+  followUp: 'Follow-up: ',
+  itemActions: (n: number) => `Actions for annotation ${n}`,
+  editFollowUpTitle: 'Edit the follow-up not yet sent to Claude',
+  askFollowUpTitle: 'Not quite right? Ask Claude for a follow-up',
+  editFollowUp: (n: number) => `Edit the follow-up for annotation ${n}`,
+  askFollowUp: (n: number) => `Ask for a follow-up on annotation ${n}`,
+  resolvedTitle: 'Resolved by Claude',
+  resolved: (n: number) => `Annotation ${n} resolved`,
+  withClaudeTitle: 'With Claude…',
+  withClaude: (n: number) => `Annotation ${n} is with Claude`,
+  sendTitle: 'Send to Claude',
+  send: (n: number) => `Send annotation ${n} to Claude`,
+  genOnTitle: 'Generating variants — click to turn off',
+  genOff: (n: number) => `Turn off Generate variants for annotation ${n}`,
+  copyTitle: "Copy this annotation's markdown",
+  copy: (n: number) => `Copy annotation ${n}`,
+  hideScannerTitle: 'Hide the scanner',
+  hideScanner: (n: number) => `Hide the scanner for annotation ${n}`,
+  preview: 'Preview',
+  previewTitle: (what: string) => `Claude's preview on the page: ${what}`,
+  variantsLine: (n: number, last: string) => `Variants: ${plural(n, 'round', 'rounds')} · last: ${last}`,
+  showRounds: 'Show rounds',
+  roundHead: (n: number, at: string, outcome: string) => `Round ${n} · ${at} · ${outcome}`,
+  chosen: ' (chosen)',
+  consoleErrors: (n: number) => `${plural(n, 'console error', 'console errors')}`,
+  importedFrom: (n: number, host: string) => `#${n} from ${host}`,
+  missing: 'element not found',
+  thumbAlt: (n: number) => `Screenshot with drawing of annotation ${n}`,
+  title: (n: number) => `PxA · Annotations (${n})`,
+  empty: 'Click an element on the page to annotate it. Click the PxA icon to exit.',
+}, {
+  connected: 'Conectado ao Claude',
+  connecting: 'Conectando ao Claude…',
+  unpaired: 'Ponte não pareada — veja Configurações',
+  retrying: 'Sem conexão com o Claude — tentando de novo',
+  disconnected: 'Ponte desconectada — veja Configurações',
+  sendOpen: 'Enviar as anotações abertas pro Claude',
+  actions: 'Ações',
+  actionsNews: 'Ações (há novidades)',
+  panelLabel: 'Anotações do PxA',
+  expand: 'Expandir painel',
+  collapse: 'Recolher painel',
+  changelog: 'Changelog',
+  changelogTitle: 'O que mudou em cada versão do PxA',
+  newVersion: 'Versão nova',
+  present: 'Apresentar',
+  presentTitle: 'Passar pelas anotações uma a uma (← →, Esc sai)',
+  import: 'Importar .zip',
+  importTitle: 'Abrir o .zip exportado por outro PxA',
+  export: 'Exportar .zip',
+  exportTitle: 'Baixar feedback.md, pxa.json e os prints',
+  settings: 'Configurações',
+  settingsTitle: 'Abrir as configurações do PxA',
+  edit: 'Editar',
+  editTitle: (n) => `Editar a nota da anotação ${n}`,
+  draw: 'Desenhar no print',
+  drawTitle: (n) => `Desenhar no print da anotação ${n}`,
+  reopen: 'Reabrir',
+  reopenTitle: (n) => `Reabrir a anotação ${n}`,
+  delete: 'Excluir',
+  deleteTitle: (n) => `Excluir a anotação ${n}`,
+  variants: 'Gerar variantes',
+  variantsTitle: (n) => `O Claude propõe variantes para a anotação ${n} antes de mexer no código`,
+  confirmClear: (n) => `Apagar ${plural(n, 'anotação', 'anotações')}?`,
+  yes: 'Sim',
+  no: 'Não',
+  sendToClaude: 'Enviar pro Claude',
+  copyMarkdown: 'Copiar markdown',
+  clearAll: 'Limpar tudo',
+  goToElement: 'Ir até o elemento',
+  followUp: 'Ajuste: ',
+  itemActions: (n) => `Ações da anotação ${n}`,
+  editFollowUpTitle: 'Editar o ajuste que ainda não foi pro Claude',
+  askFollowUpTitle: 'Não gostou? Pedir um ajuste ao Claude',
+  editFollowUp: (n) => `Editar o ajuste da anotação ${n}`,
+  askFollowUp: (n) => `Pedir um ajuste na anotação ${n}`,
+  resolvedTitle: 'Resolvida pelo Claude',
+  resolved: (n) => `Anotação ${n} resolvida`,
+  withClaudeTitle: 'Com o Claude…',
+  withClaude: (n) => `Anotação ${n} com o Claude`,
+  sendTitle: 'Mandar pro Claude',
+  send: (n) => `Mandar a anotação ${n} pro Claude`,
+  genOnTitle: 'Gera variantes — clique para desligar',
+  genOff: (n) => `Desligar Gerar variantes da anotação ${n}`,
+  copyTitle: 'Copiar o markdown desta anotação',
+  copy: (n) => `Copiar a anotação ${n}`,
+  hideScannerTitle: 'Esconder o scanner',
+  hideScanner: (n) => `Esconder o scanner da anotação ${n}`,
+  preview: 'Prévia',
+  previewTitle: (what) => `Prévia do Claude na página: ${what}`,
+  variantsLine: (n, last) => `Variantes: ${plural(n, 'rodada', 'rodadas')} · última: ${last}`,
+  showRounds: 'Ver rodadas',
+  roundHead: (n, at, outcome) => `Rodada ${n} · ${at} · ${outcome}`,
+  chosen: ' (escolhida)',
+  consoleErrors: (n) => `${plural(n, 'erro', 'erros')} no console`,
+  importedFrom: (n, host) => `#${n} de ${host}`,
+  missing: 'elemento não encontrado',
+  thumbAlt: (n) => `Print com desenho da anotação ${n}`,
+  title: (n) => `PxA · Anotações (${n})`,
+  empty: 'Clique em um elemento da página para anotar. Clique no ícone do PxA para sair.',
+})
 
 export interface PanelActions {
   onFocus(id: string): void
@@ -42,11 +185,11 @@ export interface PanelActions {
 
 /** CONX-01/MODO-07: rótulo e ponto do indicador: verde conectado, amarelo conectando, vermelho sem conexão (inclusive sem pareamento). */
 function conxOf(s: BridgeStatus): { dot: 'ok' | 'wait' | 'off'; label: string } {
-  if (s.state === 'connected') return { dot: 'ok', label: 'Conectado ao Claude' }
-  if (s.state === 'connecting') return { dot: 'wait', label: 'Conectando ao Claude…' }
-  if (s.state === 'unpaired') return { dot: 'off', label: 'Ponte não pareada — veja Configurações' }
-  if ('retryInMs' in s) return { dot: 'off', label: 'Sem conexão com o Claude — tentando de novo' }
-  return { dot: 'off', label: 'Ponte desconectada — veja Configurações' }
+  if (s.state === 'connected') return { dot: 'ok', label: m('connected') }
+  if (s.state === 'connecting') return { dot: 'wait', label: m('connecting') }
+  if (s.state === 'unpaired') return { dot: 'off', label: m('unpaired') }
+  if ('retryInMs' in s) return { dot: 'off', label: m('retrying') }
+  return { dot: 'off', label: m('disconnected') }
 }
 
 /** Ferramenta liga/desliga que outra feature põe no menu de ações (Raio-X: Detector e Lupa). */
@@ -58,8 +201,6 @@ export interface MenuTool {
 }
 
 const NOTE_PREVIEW = 60
-/** ENVI-02/MODO-03: no Claude MCP o rodapé troca Copiar markdown por Enviar pro Claude. */
-const SEND_OPEN = 'Enviar as anotações abertas pro Claude'
 
 /** Painel estilo quest log (PAIN-01..05, EXPO-05). */
 /** `tools`: ferramentas liga/desliga no topo do menu de ações, separadas das ações por uma linha. */
@@ -74,7 +215,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     },
   })
   // Menu de ações no cabeçalho (Raio-X, Apresentar, Importar, Exportar): continua à mão com o painel recolhido.
-  const menuBtn = kebab('pxa-icon pxa-head-btn pxa-menu-btn', 'Ações', () => panelMenu())
+  const menuBtn = kebab('pxa-icon pxa-head-btn pxa-menu-btn', m('actions'), () => panelMenu())
   // Um dropdown só, aberto pelo ⋮ do cabeçalho ou pelo ⋮ de uma anotação.
   const menu = el('div', { className: 'pxa-menu', hidden: true })
   menu.setAttribute('role', 'menu')
@@ -102,7 +243,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
   // Faixa do cabeçalho com a Prévia mantida por seletor (PREV-05); vazia some.
   const previewSlot = el('div', { className: 'pxa-preview-slot' })
   const panel = el('aside', { className: 'pxa-panel' }, header, previewSlot, menu, list, footer)
-  panel.setAttribute('aria-label', 'Anotações do PxA')
+  panel.setAttribute('aria-label', m('panelLabel'))
   panel.style.display = 'none'
   ui.layer.append(panel)
   let visible = false
@@ -129,7 +270,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     collapsed = value
     panel.classList.toggle('pxa-collapsed', value)
     collapse.replaceChildren(pixelIcon(value ? CHEVRON_UP : CHEVRON_DOWN))
-    collapse.setAttribute('aria-label', value ? 'Expandir painel' : 'Recolher painel')
+    collapse.setAttribute('aria-label', value ? m('expand') : m('collapse'))
     collapse.setAttribute('aria-expanded', String(!value))
   }
   setCollapsed(false)
@@ -162,8 +303,8 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
 
   /** Changelog (NOVI-01) com o ponto de novidade à direita, no lugar do check das ferramentas. */
   function changelogItem() {
-    const b = menuItem('Changelog', 'O que mudou em cada versão do PxA', () => actions.onChangelog())
-    if (news) b.append(el('span', { className: 'pxa-news-dot', title: 'Versão nova' }))
+    const b = menuItem(m('changelog'), m('changelogTitle'), () => actions.onChangelog())
+    if (news) b.append(el('span', { className: 'pxa-news-dot', title: m('newVersion') }))
     return b
   }
 
@@ -172,12 +313,12 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     const empty = store.list().length === 0
     return [
       ...(tools.length ? [...tools.map(toolItem), sep()] : []),
-      menuItem('Apresentar', 'Passar pelas anotações uma a uma (← →, Esc sai)', () => actions.onPresent(), empty),
-      menuItem('Importar .zip', 'Abrir o .zip exportado por outro PxA', () => fileInput.click()),
-      menuItem('Exportar .zip', 'Baixar feedback.md, pxa.json e os prints', () => actions.onExportZip(), empty),
+      menuItem(m('present'), m('presentTitle'), () => actions.onPresent(), empty),
+      menuItem(m('import'), m('importTitle'), () => fileInput.click()),
+      menuItem(m('export'), m('exportTitle'), () => actions.onExportZip(), empty),
       sep(),
       changelogItem(),
-      menuItem('Configurações', 'Abrir as configurações do PxA', () => actions.onOptions()),
+      menuItem(m('settings'), m('settingsTitle'), () => actions.onOptions()),
     ]
   }
 
@@ -186,20 +327,20 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     return [
       ...(claudeMode && actions.onToggleVariants ? [variantsItem(a)] : []),
       // AJUS-07: no Claude MCP, o que já foi pro Claude não se edita: o Editar some.
-      ...(claudeMode && isSent(a) ? [] : [menuItem('Editar', `Editar a nota da anotação ${a.number}`, () => actions.onEdit(a.id))]),
-      ...(a.shot ? [menuItem('Desenhar no print', `Desenhar no print da anotação ${a.number}`, () => actions.onDraw(a.id))] : []),
+      ...(claudeMode && isSent(a) ? [] : [menuItem(m('edit'), m('editTitle')(a.number), () => actions.onEdit(a.id))]),
+      ...(a.shot ? [menuItem(m('draw'), m('drawTitle')(a.number), () => actions.onDraw(a.id))] : []),
       sep(),
       // AJUS-06: no Claude MCP o balão de ajuste substitui o Reabrir.
-      ...(a.resolution && !claudeMode ? [menuItem('Reabrir', `Reabrir a anotação ${a.number}`, () => actions.onReopen(a.id))] : []),
-      menuItem('Excluir', `Excluir a anotação ${a.number}`, () => actions.onDelete(a.id), false, true),
+      ...(a.resolution && !claudeMode ? [menuItem(m('reopen'), m('reopenTitle')(a.number), () => actions.onReopen(a.id))] : []),
+      menuItem(m('delete'), m('deleteTitle')(a.number), () => actions.onDelete(a.id), false, true),
     ]
   }
 
   /** GERA-01: "Gerar variantes" com o check à direita quando ligado, como as ferramentas do Raio-X. */
   function variantsItem(a: Item) {
     return toolItem({
-      label: 'Gerar variantes',
-      title: `O Claude propõe variantes para a anotação ${a.number} antes de mexer no código`,
+      label: m('variants'),
+      title: m('variantsTitle')(a.number),
       isOn: () => wantsVariants(a),
       toggle: () => actions.onToggleVariants?.(a.id),
     })
@@ -229,7 +370,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
   function openMenu(button: HTMLButtonElement, items: () => Node[]) {
     closeMenu()
     open = { button, items }
-    menu.setAttribute('aria-label', button.getAttribute('aria-label') ?? 'Ações')
+    menu.setAttribute('aria-label', button.getAttribute('aria-label') ?? m('actions'))
     renderMenu()
     menu.hidden = false
     place(button)
@@ -266,19 +407,19 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
   function renderFooter(count: number) {
     if (confirming) {
       footer.replaceChildren(
-        el('span', { className: 'pxa-confirm', textContent: `Apagar ${count} ${count === 1 ? 'anotação' : 'anotações'}?` }),
-        el('button', { type: 'button', textContent: 'Sim', onclick: () => { confirming = false; actions.onClearAll(); render() } }),
-        el('button', { type: 'button', textContent: 'Não', onclick: () => { confirming = false; render() } }),
+        el('span', { className: 'pxa-confirm', textContent: m('confirmClear')(count) }),
+        el('button', { type: 'button', textContent: m('yes'), onclick: () => { confirming = false; actions.onClearAll(); render() } }),
+        el('button', { type: 'button', textContent: m('no'), onclick: () => { confirming = false; render() } }),
       )
       return
     }
     const empty = count === 0
     const open = store.list().filter((a) => !a.resolution && !actions.sending?.has(a.id)).map((a) => a.id) // ENVI-06: as já mandadas não vão de novo
     const primary = claudeMode
-      ? el('button', { type: 'button', className: 'pxa-primary pxa-send-open', title: SEND_OPEN, disabled: open.length === 0, onclick: () => actions.onSend(open) }, 'Enviar pro Claude')
-      : el('button', { type: 'button', className: 'pxa-primary', textContent: 'Copiar markdown', disabled: empty, onclick: () => actions.onCopyMarkdown() })
+      ? el('button', { type: 'button', className: 'pxa-primary pxa-send-open', title: m('sendOpen'), disabled: open.length === 0, onclick: () => actions.onSend(open) }, m('sendToClaude'))
+      : el('button', { type: 'button', className: 'pxa-primary', textContent: m('copyMarkdown'), disabled: empty, onclick: () => actions.onCopyMarkdown() })
     footer.replaceChildren(
-      el('button', { type: 'button', textContent: 'Limpar tudo', disabled: empty, onclick: () => { confirming = true; render() } }),
+      el('button', { type: 'button', textContent: m('clearAll'), disabled: empty, onclick: () => { confirming = true; render() } }),
       primary,
     )
   }
@@ -289,7 +430,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     const note = a.note.length > NOTE_PREVIEW ? `${a.note.slice(0, NOTE_PREVIEW)}…` : a.note
     const main = el(
       'button',
-      { type: 'button', className: 'pxa-item-main', title: 'Ir até o elemento', onclick: () => actions.onFocus(a.id) },
+      { type: 'button', className: 'pxa-item-main', title: m('goToElement'), onclick: () => actions.onFocus(a.id) },
       el(
         'span',
         { className: 'pxa-item-meta' },
@@ -301,7 +442,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       el('span', { className: 'pxa-item-path', textContent: a.path }),
       el('span', { className: 'pxa-item-note', textContent: note }),
       // AJUS-02: o último ajuste pedido depois de Resolvida (texto, nunca HTML).
-      ...(a.followUps?.length ? [el('span', { className: 'pxa-item-followup' }, el('b', { textContent: 'Ajuste: ' }), a.followUps.at(-1)!.note)] : []),
+      ...(a.followUps?.length ? [el('span', { className: 'pxa-item-followup' }, el('b', { textContent: m('followUp') }), a.followUps.at(-1)!.note)] : []),
       // RESO-02: resumo do Claude como texto (nunca HTML).
       ...(a.resolution
         ? [el('span', { className: 'pxa-item-resolution' }, pixelIcon(RESOLVED_CHECK), el('span', { textContent: a.resolution.summary }))]
@@ -309,7 +450,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       ...thumb(a),
     )
     // Editar, Desenhar e Excluir num ⋮ por anotação (pedido do dev: ícones soltos poluíam a linha).
-    const actionsBtn = kebab('pxa-icon pxa-item-menu', `Ações da anotação ${a.number}`, () => itemMenu(a))
+    const actionsBtn = kebab('pxa-icon pxa-item-menu', m('itemActions')(a.number), () => itemMenu(a))
     // AJUS-05/09: balão em toda anotação que já foi pro Claude, à direita da seta (colado no ⋮). Com ajuste ainda não mandado, edita esse ajuste;
     // com tudo mandado, põe uma nota nova por cima.
     const redo = () => {
@@ -318,41 +459,41 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       const r = el('button', {
         type: 'button',
         className: 'pxa-icon pxa-item-redo',
-        title: pending ? 'Editar o ajuste que ainda não foi pro Claude' : 'Não gostou? Pedir um ajuste ao Claude',
+        title: pending ? m('editFollowUpTitle') : m('askFollowUpTitle'),
         onclick: () => actions.onResend?.(a.id),
       }, pixelIcon(COMMENT_PLUS))
-      r.setAttribute('aria-label', pending ? `Editar o ajuste da anotação ${a.number}` : `Pedir um ajuste na anotação ${a.number}`)
+      r.setAttribute('aria-label', pending ? m('editFollowUp')(a.number) : m('askFollowUp')(a.number))
       return [r]
     }
     const send = () => {
       // AJUS-04/05: Resolvida mostra o check rosa (só indicação) e, do lado, o balão.
       if (a.resolution && actions.onResend) {
-        const done = el('span', { className: 'pxa-item-done', title: 'Resolvida pelo Claude' }, circleCheck())
+        const done = el('span', { className: 'pxa-item-done', title: m('resolvedTitle') }, circleCheck())
         done.setAttribute('role', 'img')
-        done.setAttribute('aria-label', `Anotação ${a.number} resolvida`)
+        done.setAttribute('aria-label', m('resolved')(a.number))
         return [done, ...redo()]
       }
       // ENVI-06: mandada e ainda com o Claude: três pontos pulando, desabilitado (sem clique duplo).
       if (actions.sending?.has(a.id)) {
-        const w = el('button', { type: 'button', className: 'pxa-icon pxa-item-send', title: 'Com o Claude…', disabled: true }, el('span', { className: 'pxa-dots' }, el('span'), el('span'), el('span')))
-        w.setAttribute('aria-label', `Anotação ${a.number} com o Claude`)
+        const w = el('button', { type: 'button', className: 'pxa-icon pxa-item-send', title: m('withClaudeTitle'), disabled: true }, el('span', { className: 'pxa-dots' }, el('span'), el('span'), el('span')))
+        w.setAttribute('aria-label', m('withClaude')(a.number))
         w.setAttribute('aria-busy', 'true')
         return [w, ...redo()]
       }
-      const b = el('button', { type: 'button', className: 'pxa-icon pxa-item-send', title: 'Mandar pro Claude', onclick: () => actions.onSend([a.id]) }, pixelIcon(SEND))
-      b.setAttribute('aria-label', `Mandar a anotação ${a.number} pro Claude`)
+      const b = el('button', { type: 'button', className: 'pxa-icon pxa-item-send', title: m('sendTitle'), onclick: () => actions.onSend([a.id]) }, pixelIcon(SEND))
+      b.setAttribute('aria-label', m('send')(a.number))
       return [b, ...redo()]
     }
     // GERA-01: o brilho só aparece com "Gerar variantes" ligado; clicar desliga.
     const sparkle = () => {
       if (!actions.onToggleVariants || !wantsVariants(a)) return []
-      const b = el('button', { type: 'button', className: 'pxa-icon pxa-item-gen', title: 'Gera variantes — clique para desligar', onclick: () => actions.onToggleVariants?.(a.id) }, pixelIcon(SPARKLE))
-      b.setAttribute('aria-label', `Desligar Gerar variantes da anotação ${a.number}`)
+      const b = el('button', { type: 'button', className: 'pxa-icon pxa-item-gen', title: m('genOnTitle'), onclick: () => actions.onToggleVariants?.(a.id) }, pixelIcon(SPARKLE))
+      b.setAttribute('aria-label', m('genOff')(a.number))
       return [b]
     }
     const copy = () => {
-      const b = el('button', { type: 'button', className: 'pxa-icon pxa-item-copy', title: 'Copiar o markdown desta anotação', onclick: () => actions.onCopyMarkdown([a.id]) }, pixelIcon(CLIPBOARD))
-      b.setAttribute('aria-label', `Copiar a anotação ${a.number}`)
+      const b = el('button', { type: 'button', className: 'pxa-icon pxa-item-copy', title: m('copyTitle'), onclick: () => actions.onCopyMarkdown([a.id]) }, pixelIcon(CLIPBOARD))
+      b.setAttribute('aria-label', m('copy')(a.number))
       return b
     }
     const below = [
@@ -369,22 +510,22 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
   function workingRow(a: Item) {
     const scan = claudeMode ? actions.working?.state(a.id) : undefined
     if (!scan) return []
-    const stop = el('button', { type: 'button', textContent: '×', title: 'Esconder o scanner', onclick: () => actions.onStopWorking?.(a.id) })
-    stop.setAttribute('aria-label', `Esconder o scanner da anotação ${a.number}`)
+    const stop = el('button', { type: 'button', textContent: '×', title: m('hideScannerTitle'), onclick: () => actions.onStopWorking?.(a.id) })
+    stop.setAttribute('aria-label', m('hideScanner')(a.number))
     const badge = el('span', { textContent: scan.label, title: scan.label }) // texto, nunca HTML; o title leva o texto inteiro
     return [el('div', { className: scan.waiting ? 'pxa-item-working pxa-item-working--waiting' : 'pxa-item-working' }, badge, stop)]
   }
 
   /** Só o selo **Prévia** (PREV-05/06); `what` (rótulo ou seletor) fica no title. Sai sozinho quando o Claude resolve. */
   function previewRow(what: string, className: string) {
-    return el('div', { className }, el('span', { className: 'pxa-preview-badge', textContent: 'Prévia', title: `Prévia do Claude na página: ${what}` }))
+    return el('div', { className }, el('span', { className: 'pxa-preview-badge', textContent: m('preview'), title: m('previewTitle')(what) }))
   }
 
   /** Resumo das rodadas de variantes + detalhe ao expandir (HIST-02). Tudo como texto (SEGC-04). */
   function variantsBlock(rounds: readonly VariantRound[]) {
-    const line = `Variantes: ${plural(rounds.length, 'rodada', 'rodadas')} · última: ${roundSummary(rounds.at(-1)!)}`
+    const line = m('variantsLine')(rounds.length, roundSummary(rounds.at(-1)!))
     // O detalhe só é montado na primeira vez que o dev abre o <details>: o Painel redesenha a cada mudança do store.
-    const details = el('details', {}, el('summary', { textContent: 'Ver rodadas' }))
+    const details = el('details', {}, el('summary', { textContent: m('showRounds') }))
     details.addEventListener('toggle', () => {
       if (details.open && details.childElementCount === 1) details.append(roundList(rounds))
     })
@@ -397,9 +538,9 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
       return el(
         'li',
         { className: 'pxa-round' },
-        el('span', { className: 'pxa-round-head', textContent: `Rodada ${n + 1} · ${formatDateTime(new Date(r.at))} · ${outcomeText(r.outcome)}` }),
+        el('span', { className: 'pxa-round-head', textContent: m('roundHead')(n + 1, formatDateTime(new Date(r.at)), outcomeText(r.outcome)) }),
         el('ul', {}, ...r.variants.map((v, i) =>
-          el('li', { className: i === chosen ? 'pxa-round-chosen' : '', textContent: `${variantLetter(i)} — ${v.label}${i === chosen ? ' (escolhida)' : ''}: ${v.why}` }),
+          el('li', { className: i === chosen ? 'pxa-round-chosen' : '', textContent: `${variantLetter(i)} — ${v.label}${i === chosen ? m('chosen') : ''}: ${v.why}` }),
         )),
       )
     })
@@ -409,9 +550,9 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
   /** Selo de erros (ERRO-04), origem importada (IMPO-03) e elemento ausente (IMPO-05). */
   function extras(a: Item): Array<Node | string> {
     const out: Array<Node | string> = []
-    if (a.errors?.length) out.push(' ', el('span', { className: 'pxa-err', textContent: `⚠ ${a.errors.length}`, title: `${plural(a.errors.length, 'erro', 'erros')} no console` }))
-    if (a.importedFrom) out.push(' ', el('span', { className: 'pxa-imported', textContent: `#${a.importedFrom.number} de ${hostOf(a.importedFrom.origin)}` }))
-    if (a.importedFrom && locate(store, a.id) === 'missing') out.push(' ', el('span', { className: 'pxa-missing', textContent: 'elemento não encontrado' }))
+    if (a.errors?.length) out.push(' ', el('span', { className: 'pxa-err', textContent: `⚠ ${a.errors.length}`, title: m('consoleErrors')(a.errors.length) }))
+    if (a.importedFrom) out.push(' ', el('span', { className: 'pxa-imported', textContent: m('importedFrom')(a.importedFrom.number, hostOf(a.importedFrom.origin)) }))
+    if (a.importedFrom && locate(store, a.id) === 'missing') out.push(' ', el('span', { className: 'pxa-missing', textContent: m('missing') }))
     return out
   }
 
@@ -421,7 +562,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     const blob = a.drawing.composite
     let url = thumbUrls.get(blob)
     if (!url) thumbUrls.set(blob, (url = URL.createObjectURL(blob)))
-    return [el('img', { className: 'pxa-thumb', src: url, alt: `Print com desenho da anotação ${a.number}` })]
+    return [el('img', { className: 'pxa-thumb', src: url, alt: m('thumbAlt')(a.number) })]
   }
 
   function releaseThumbs(items: readonly Item[]) {
@@ -437,12 +578,12 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     const items = store.list()
     releaseThumbs(items)
     if (!visible) return // oculto: show() renderiza ao voltar
-    title.textContent = `PxA · Anotações (${items.length})`
+    title.textContent = m('title')(items.length)
     if (items.length === 0) confirming = false
     const kept = actions.preview?.kept() ?? null
     list.replaceChildren(
       ...(items.length === 0
-        ? [el('p', { className: 'pxa-empty', textContent: 'Clique em um elemento da página para anotar. Clique no ícone do PxA para sair.' })]
+        ? [el('p', { className: 'pxa-empty', textContent: m('empty') })]
         : items.map((a) => item(a, kept))),
     )
     renderFooter(items.length)
@@ -495,7 +636,7 @@ export function createPanel(ui: UiHost, store: AnnotationStore, actions: PanelAc
     setNews(value: boolean) {
       news = value
       menuBtn.classList.toggle('pxa-news', value)
-      menuBtn.title = value ? 'Ações (há novidades)' : 'Ações'
+      menuBtn.title = value ? m('actionsNews') : m('actions')
       if (open?.button === menuBtn) renderMenu()
     },
     /** Indicador da Ponte no cabeçalho (CONX-01, MODO-07): mascote do Claude com o ponto do estado. */

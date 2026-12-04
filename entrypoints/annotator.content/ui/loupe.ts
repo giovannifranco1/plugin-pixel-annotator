@@ -3,6 +3,21 @@ import { captureTab, captureWithoutUi, withShotBitmap, type CaptureTab } from '.
 import type { UiHost } from './host'
 import { el } from './dom'
 import { showToast } from './toast'
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages({
+  unavailable: 'Screenshot unavailable on this page',
+  updating: 'updating…',
+  loupeUpdating: 'Loupe updating…',
+  copied: (hex: string) => `${hex} copied`,
+  copyFailed: (hex: string) => `Couldn't copy ${hex}`,
+}, {
+  unavailable: 'Print indisponível nesta página',
+  updating: 'atualizando…',
+  loupeUpdating: 'Lupa atualizando…',
+  copied: (hex) => `${hex} copiado`,
+  copyFailed: (hex) => `Não consegui copiar ${hex}`,
+})
 
 /** Zoom 8×: cada pixel físico vira um bloco de 8×8 px CSS (LUPA-01). */
 const ZOOM = 8
@@ -70,7 +85,7 @@ export function createLoupe(ui: UiHost, deps: LoupeDeps = {}) {
       if (gen === generation && on) pixels = next
     } catch {
       if (gen !== generation || !on) return
-      showToast(ui, 'Print indisponível nesta página')
+      showToast(ui, m('unavailable'))
       turnOff()
     }
   }
@@ -147,7 +162,7 @@ export function createLoupe(ui: UiHost, deps: LoupeDeps = {}) {
       const left = pointer.x + OFFSET + VIEW > vw ? pointer.x - OFFSET - VIEW : pointer.x + OFFSET
       const top = pointer.y + OFFSET + VIEW + 24 > vh ? pointer.y - OFFSET - VIEW - 24 : pointer.y + OFFSET
       Object.assign(view.style, { display: 'block', left: `${Math.max(0, left)}px`, top: `${Math.max(0, top)}px` })
-      hex.textContent = s ? s.hex : 'atualizando…'
+      hex.textContent = s ? s.hex : m('updating')
       if (s) paint(s.cells)
     }
   }
@@ -160,13 +175,13 @@ export function createLoupe(ui: UiHost, deps: LoupeDeps = {}) {
     /** Clique com a Lupa ligada: copia o hex, sem criar Anotação (LUPA-02). */
     async copy() {
       const s = sample()
-      if (!s) return showToast(ui, 'Lupa atualizando…')
+      if (!s) return showToast(ui, m('loupeUpdating'))
       try {
         if (!navigator.clipboard?.writeText) throw new Error('clipboard indisponível')
         await navigator.clipboard.writeText(s.hex)
-        showToast(ui, `${s.hex} copiado`)
+        showToast(ui, m('copied')(s.hex))
       } catch {
-        showToast(ui, `Não consegui copiar ${s.hex}`)
+        showToast(ui, m('copyFailed')(s.hex))
       }
     },
   }

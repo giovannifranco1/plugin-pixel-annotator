@@ -1,3 +1,4 @@
+import { plural } from '@/lib/format'
 import { VARIANTS_TIMEOUT_MS, type PreviewAnswer, type VariantsAnswer } from '@/lib/bridge-protocol'
 import { MESSAGE_MAX } from '@/lib/css-guard'
 import { clamp, variantLetter } from '@/lib/format'
@@ -7,6 +8,70 @@ import type { KeptPreview, PreviewSheet } from '../preview-sheet'
 import { captureKeys, el, trapKeys } from './dom'
 import { makeDraggable } from './draggable'
 import type { UiHost } from './host'
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages(
+  {
+    send: 'Send',
+    closePicker: 'Close variant picker',
+    picker: 'Variant picker',
+    queueCount: (i: number, total: number) => `${i} of ${total}`,
+    previewTitle: 'Claude preview',
+    preview: 'Preview',
+    ok: 'OK',
+    adjust: 'Adjust…',
+    adjustPlaceholder: 'What should change?',
+    cancel: 'Cancel',
+    pickTitle: 'Choose your power-up',
+    key: (n: number) => `Key ${n}`,
+    recommended: 'Recommended',
+    recommendedLabel: (letter: string, label: string) => `${letter}: ${label} (recommended by Claude)`,
+    original: 'Original',
+    originalTitle: "Key 0: the page without Claude's CSS",
+    choose: 'Choose',
+    regen: 'Regenerate',
+    regenAsk: (n: number) => `Ask Claude for ${plural(n, 'new variant', 'new variants')}?`,
+    regenTitle: (n: number) => `Asks Claude for ${n} more (these go away)`,
+    hint: (n: number) => `1–${n} switch · 0 original · Enter chooses`,
+    exitAsk: 'Close without choosing?',
+    confirm: 'Confirm',
+    noReturn: "You can't come back to this screen.",
+    back: 'Back',
+    keepOriginal: 'Keep the original?',
+    chooseAsk: (letter: string, label: string) => `Choose ${letter} — "${label}"?`,
+    asked: (n: number) => `the dev asked for ${n}`,
+  },
+  {
+    send: 'Enviar',
+    closePicker: 'Fechar seletor de variantes',
+    picker: 'Seletor de variantes',
+    queueCount: (i, total) => `${i} de ${total}`,
+    previewTitle: 'Prévia do Claude',
+    preview: 'Prévia',
+    ok: 'OK',
+    adjust: 'Ajustar…',
+    adjustPlaceholder: 'O que ajustar?',
+    cancel: 'Cancelar',
+    pickTitle: 'Escolha seu power-up',
+    key: (n) => `Tecla ${n}`,
+    recommended: 'Recomendado',
+    recommendedLabel: (letter, label) => `${letter}: ${label} (recomendada pelo Claude)`,
+    original: 'Original',
+    originalTitle: 'Tecla 0: a página sem o CSS do Claude',
+    choose: 'Escolher',
+    regen: 'Regerar',
+    regenAsk: (n) => `Pedir ${plural(n, 'variante nova', 'variantes novas')} ao Claude?`,
+    regenTitle: (n) => `Pede ao Claude outras ${n} (estas somem)`,
+    hint: (n) => `1–${n} troca · 0 original · Enter escolhe`,
+    exitAsk: 'Fechar sem escolher?',
+    confirm: 'Confirmar',
+    noReturn: 'Não dá para voltar a esta tela.',
+    back: 'Voltar',
+    keepOriginal: 'Ficar com o original?',
+    chooseAsk: (letter, label) => `Escolher ${letter} — "${label}"?`,
+    asked: (n) => `o dev pediu ${n}`,
+  },
+)
 
 export interface VariantsPickerArgs {
   variants: Variant[]
@@ -71,7 +136,7 @@ function composer(label: string, max: number, placeholder: string, send: (text: 
     const text = field.value.trim() // `maxLength` já limita o que se digita
     if (text) send(text)
   }
-  const form = el('div', { className: 'pxa-variant-compose', hidden: true }, field, button('Enviar', submit, 'pxa-primary'))
+  const form = el('div', { className: 'pxa-variant-compose', hidden: true }, field, button(m('send'), submit, 'pxa-primary'))
   const toggle = button(label, () => {
     form.hidden = false
     toggle.setAttribute('aria-expanded', 'true')
@@ -97,12 +162,12 @@ export function createVariantPicker(ui: UiHost, sheet: PreviewSheet): VariantPic
   const title = el('span', { className: 'pxa-variants-title' })
   const counter = el('span', { className: 'pxa-variants-queue' })
   const close = el('button', { type: 'button', className: 'pxa-icon pxa-head-btn', textContent: '×', onclick: () => current?.close() })
-  close.setAttribute('aria-label', 'Fechar seletor de variantes')
+  close.setAttribute('aria-label', m('closePicker'))
   const header = el('header', {}, title, counter, close)
   const body = el('div', { className: 'pxa-variants-body' })
   const box = el('section', { className: 'pxa-window pxa-variants' }, header, body)
   box.setAttribute('role', 'dialog')
-  box.setAttribute('aria-label', 'Seletor de variantes')
+  box.setAttribute('aria-label', m('picker'))
   box.style.display = 'none'
   trapKeys(box) // digitar no Ajustar… não chega aos atalhos da página
   ui.layer.append(box)
@@ -128,7 +193,7 @@ export function createVariantPicker(ui: UiHost, sheet: PreviewSheet): VariantPic
 
   function showCounter() {
     const total = done + 1 + queue.length
-    counter.textContent = current?.variants && total > 1 ? `${done + 1} de ${total}` : ''
+    counter.textContent = current?.variants && total > 1 ? m('queueCount')(done + 1, total) : ''
   }
 
   /** Próxima da fila, quando nada está aberto; fila vazia fecha o lote. */
@@ -183,7 +248,7 @@ export function createVariantPicker(ui: UiHost, sheet: PreviewSheet): VariantPic
   function preview(target: Element, args: PreviewRequest): Promise<PreviewAnswer> {
     return session<PreviewAnswer>(
       target,
-      'Prévia do Claude',
+      m('previewTitle'),
       (finish) => {
         sheet.show(args.css)
         const card = el(
@@ -194,9 +259,9 @@ export function createVariantPicker(ui: UiHost, sheet: PreviewSheet): VariantPic
         )
         const { annotationId, selector } = args
         // PREV-07: Cancelar (era Desfazer) à esquerda e OK (era Manter) no canto direito. A resposta ao Claude segue manter/desfazer.
-        const keep = button('OK', () => finish('manter', { label: 'Prévia', annotationId, selector }), 'pxa-primary pxa-variant-choose')
-        const adjust = composer('Ajustar…', MESSAGE_MAX, 'O que ajustar?', (text) => finish({ ajustar: text }))
-        const actions = el('footer', { className: 'pxa-variant-actions' }, button('Cancelar', () => finish('desfazer')), adjust.toggle, keep)
+        const keep = button(m('ok'), () => finish('manter', { label: m('preview'), annotationId, selector }), 'pxa-primary pxa-variant-choose')
+        const adjust = composer(m('adjust'), MESSAGE_MAX, m('adjustPlaceholder'), (text) => finish({ ajustar: text }))
+        const actions = el('footer', { className: 'pxa-variant-actions' }, button(m('cancel'), () => finish('desfazer')), adjust.toggle, keep)
         return { nodes: [card, actions, adjust.form], focus: keep }
       },
       (e) => e,
@@ -221,7 +286,7 @@ export function createVariantPicker(ui: UiHost, sheet: PreviewSheet): VariantPic
     const list = args.variants.slice(0, MAX_VARIANTS)
     return session<VariantsAnswer>(
       target,
-      args.number === undefined ? 'Escolha seu power-up' : `Escolha seu power-up · #${args.number}`,
+      args.number === undefined ? m('pickTitle') : `${m('pickTitle')} · #${args.number}`,
       (finish) => {
         let active: number | null = null
         const cards = list.map((v, i) => {
@@ -232,35 +297,35 @@ export function createVariantPicker(ui: UiHost, sheet: PreviewSheet): VariantPic
             el('strong', { className: 'pxa-variant-label', textContent: v.label }),
             el('span', { className: 'pxa-variant-why', textContent: v.why }),
           )
-          card.title = `Tecla ${i + 1}`
+          card.title = m('key')(i + 1)
           if (i === args.recommended) {
-            card.append(el('span', { className: 'pxa-variant-badge', textContent: 'Recomendado' }))
+            card.append(el('span', { className: 'pxa-variant-badge', textContent: m('recommended') }))
             card.classList.add('pxa-variant-card--recommended')
-            card.setAttribute('aria-label', `${variantLetter(i)}: ${v.label} (recomendada pelo Claude)`)
+            card.setAttribute('aria-label', m('recommendedLabel')(variantLetter(i), v.label))
           }
           return card
         })
-        const original = button('Original', () => select(null), 'pxa-variant-original')
-        original.title = 'Tecla 0: a página sem o CSS do Claude'
+        const original = button(m('original'), () => select(null), 'pxa-variant-original')
+        original.title = m('originalTitle')
         // VARI-08: Escolher fica à direita; com Original selecionado, escolher é ficar com o original (`nenhuma`).
-        const choose = button('Escolher', () => pick(), 'pxa-primary pxa-variant-choose')
+        const choose = button(m('choose'), () => pick(), 'pxa-primary pxa-variant-choose')
         const n = args.requested > 1 ? args.requested : list.length // GERA-01: sem pedido do dev, Regerar pede outras tantas
-        const regen = button('Regerar', () => ask(`Pedir ${n} ${n === 1 ? 'variante nova' : 'variantes novas'} ao Claude?`, () => finish({ kind: 'regerar' })))
-        regen.title = `Pede ao Claude outras ${n} (estas somem)`
-        const hint = el('p', { className: 'pxa-variant-hint', textContent: `1–${list.length} troca · 0 original · Enter escolhe` })
-        const cancel = button('Cancelar', () => exit())
+        const regen = button(m('regen'), () => ask(m('regenAsk')(n), () => finish({ kind: 'regerar' })))
+        regen.title = m('regenTitle')(n)
+        const hint = el('p', { className: 'pxa-variant-hint', textContent: m('hint')(list.length) })
+        const cancel = button(m('cancel'), () => exit())
         const actions = el('footer', { className: 'pxa-variant-actions' }, original, regen, cancel, choose)
-        const exit = () => ask('Fechar sem escolher?', () => finish({ kind: 'dispensado' }))
+        const exit = () => ask(m('exitAsk'), () => finish({ kind: 'dispensado' }))
 
         // SAIR-01: toda saída pede confirmação, porque não dá para voltar a esta tela.
         const question = el('strong', { className: 'pxa-variant-confirm-text' })
-        const confirmBtn = button('Confirmar', () => pending?.(), 'pxa-primary')
+        const confirmBtn = button(m('confirm'), () => pending?.(), 'pxa-primary')
         const confirm = el(
           'div',
           { className: 'pxa-variant-confirm', hidden: true },
           question,
-          el('p', { className: 'pxa-variant-hint', textContent: 'Não dá para voltar a esta tela.' }),
-          el('footer', { className: 'pxa-variant-actions' }, confirmBtn, button('Voltar', () => back())),
+          el('p', { className: 'pxa-variant-hint', textContent: m('noReturn') }),
+          el('footer', { className: 'pxa-variant-actions' }, confirmBtn, button(m('back'), () => back())),
         )
         let pending: (() => void) | null = null
         function ask(text: string, go: () => void) {
@@ -286,14 +351,14 @@ export function createVariantPicker(ui: UiHost, sheet: PreviewSheet): VariantPic
           original.setAttribute('aria-pressed', String(i === null))
         }
         function pick() {
-          if (active === null) return ask('Ficar com o original?', () => finish({ kind: 'nenhuma' }))
+          if (active === null) return ask(m('keepOriginal'), () => finish({ kind: 'nenhuma' }))
           const i = active
-          ask(`Escolher ${variantLetter(i)} — "${list[i]!.label}"?`, () => finish({ kind: 'escolhida', index: i }, { label: list[i]!.label, annotationId: args.annotationId }))
+          ask(m('chooseAsk')(variantLetter(i), list[i]!.label), () => finish({ kind: 'escolhida', index: i }, { label: list[i]!.label, annotationId: args.annotationId }))
         }
         select(args.recommended ?? 0)
 
         const nodes: Node[] = []
-        if (args.requested > 1 && list.length !== args.requested) nodes.push(el('p', { className: 'pxa-variant-asked', textContent: `o dev pediu ${args.requested}` }))
+        if (args.requested > 1 && list.length !== args.requested) nodes.push(el('p', { className: 'pxa-variant-asked', textContent: m('asked')(args.requested) }))
         nodes.push(el('div', { className: 'pxa-variant-cards' }, ...cards), hint, actions, confirm)
         const onButton = (ev: KeyboardEvent) => ev.composedPath()[0] instanceof HTMLButtonElement
         return {

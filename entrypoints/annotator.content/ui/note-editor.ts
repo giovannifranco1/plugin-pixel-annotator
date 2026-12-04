@@ -3,6 +3,31 @@ import { el } from './dom'
 import { pixelIcon, SPARKLE } from './icons'
 import type { PageError } from '@/lib/types'
 import { errorCountLabel, errorText } from '@/lib/error-log'
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages({
+  removeErrorTitle: 'Remove error',
+  removeError: (n: number) => `Remove error ${n}`,
+  placeholder: 'What should change here?',
+  noteLabel: 'Annotation note',
+  cancel: 'Cancel',
+  hint: 'Enter saves · Esc cancels',
+  genOnTitle: 'Generates variants when sent to Claude — click to turn off',
+  genOffTitle: 'Generate variants when sent to Claude',
+  gen: 'Generate variants',
+  save: 'Save',
+}, {
+  removeErrorTitle: 'Remover erro',
+  removeError: (n) => `Remover erro ${n}`,
+  placeholder: 'O que ajustar aqui?',
+  noteLabel: 'Nota da anotação',
+  cancel: 'Cancelar',
+  hint: 'Enter salva · Esc cancela',
+  genOnTitle: 'Gera variantes ao mandar pro Claude — clique para desligar',
+  genOffTitle: 'Gerar variantes ao mandar pro Claude',
+  gen: 'Gerar variantes',
+  save: 'Salvar',
+})
 
 export interface EditorOptions {
   anchor: DOMRect
@@ -27,8 +52,8 @@ function createErrorList(form: HTMLElement, before: Node) {
     box.replaceChildren(
       el('span', { className: 'pxa-errors-title', textContent: errorCountLabel(list.length) }),
       el('ul', {}, ...list.map((e, i) => {
-        const remove = el('button', { type: 'button', className: 'pxa-icon', textContent: '✕', title: 'Remover erro', onclick: () => { list = list.filter((_, j) => j !== i); render() } })
-        remove.setAttribute('aria-label', `Remover erro ${i + 1}`)
+        const remove = el('button', { type: 'button', className: 'pxa-icon', textContent: '✕', title: m('removeErrorTitle'), onclick: () => { list = list.filter((_, j) => j !== i); render() } })
+        remove.setAttribute('aria-label', m('removeError')(i + 1))
         return el('li', {}, el('span', { textContent: errorText(e), title: errorText(e) }), remove)
       })),
     )
@@ -45,20 +70,20 @@ const EDITOR_H = 130
 
 /** Campo de nota junto ao elemento. Enter salva, Shift+Enter quebra linha, Esc cancela (ANOT-05/06, PAIN-03). */
 export function openNoteEditor(ui: UiHost, opts: EditorOptions): { close(): void } {
-  const ta = el('textarea', { value: opts.initial ?? '', rows: 3, placeholder: opts.placeholder ?? 'O que ajustar aqui?' })
-  ta.setAttribute('aria-label', 'Nota da anotação')
-  const cancel = el('button', { type: 'button', textContent: 'Cancelar' })
-  const hint = el('span', { className: 'pxa-hint', textContent: 'Enter salva · Esc cancela' })
+  const ta = el('textarea', { value: opts.initial ?? '', rows: 3, placeholder: opts.placeholder ?? m('placeholder') })
+  ta.setAttribute('aria-label', m('noteLabel'))
+  const cancel = el('button', { type: 'button', textContent: m('cancel') })
+  const hint = el('span', { className: 'pxa-hint', textContent: m('hint') })
   // GERA-03: brilho no canto superior direito do campo; ligado (rosa), a anotação salva pedindo variantes.
   let wants = opts.variants?.on ?? false
   const gen = opts.variants ? el('button', { type: 'button', className: 'pxa-icon pxa-note-gen' }, pixelIcon(SPARKLE)) : null
   const paintGen = () => {
     if (!gen) return
     gen.setAttribute('aria-pressed', String(wants))
-    gen.title = wants ? 'Gera variantes ao mandar pro Claude — clique para desligar' : 'Gerar variantes ao mandar pro Claude'
+    gen.title = wants ? m('genOnTitle') : m('genOffTitle')
   }
   if (gen) {
-    gen.setAttribute('aria-label', 'Gerar variantes')
+    gen.setAttribute('aria-label', m('gen'))
     gen.addEventListener('click', () => { wants = !wants; paintGen(); ta.focus() })
     paintGen()
   }
@@ -68,7 +93,7 @@ export function openNoteEditor(ui: UiHost, opts: EditorOptions): { close(): void
     el('div', { className: gen ? 'pxa-note-field pxa-note-field--gen' : 'pxa-note-field' }, ta, ...(gen ? [gen] : [])),
     hint,
     cancel,
-    el('button', { type: 'submit', textContent: 'Salvar' }),
+    el('button', { type: 'submit', textContent: m('save') }),
   )
 
   const vw = window.innerWidth

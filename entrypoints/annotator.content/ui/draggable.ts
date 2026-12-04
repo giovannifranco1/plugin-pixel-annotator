@@ -1,3 +1,7 @@
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages({ handle: 'Drag to move (or use the arrow keys)' }, { handle: 'Arraste para mover (ou use as setas)' })
+
 /** Passo das setas do teclado. */
 const KEY_STEP = 16
 const ARROWS: Record<string, [number, number]> = {
@@ -22,7 +26,7 @@ export function makeDraggable(box: HTMLElement, handle: HTMLElement): void {
   }
 
   handle.tabIndex = 0
-  handle.title = 'Arraste para mover (ou use as setas)'
+  handle.title = m('handle')
   handle.addEventListener('pointerdown', (e) => {
     if ((e.target as Element).closest('button')) return
     const r = box.getBoundingClientRect()
@@ -47,7 +51,8 @@ export function makeDraggable(box: HTMLElement, handle: HTMLElement): void {
     place(r.left + step[0], r.top + step[1], r)
   })
   // Já arrastada (posição no style): a tela encolheu, traz de volta para dentro. A janela vive tanto quanto o content script.
-  addEventListener('resize', () => {
+  addEventListener('resize', function onResize() {
+    if (!box.isConnected) return removeEventListener('resize', onResize) // PxA remontado (IDIO-03): janela velha
     if (!box.style.left) return
     const r = box.getBoundingClientRect()
     place(r.left, r.top, r)

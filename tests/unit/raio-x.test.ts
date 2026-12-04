@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { setLocale } from '@/lib/i18n'
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
 import { createRaioX } from '@/entrypoints/annotator.content/raio-x'
 
@@ -57,5 +58,18 @@ describe('raio-x', () => {
     rx.reset()
     expect(['Detector', 'Lupa'].map(pressed)).toEqual(['false', 'false'])
     expect(ui.root.querySelector<HTMLElement>('.pxa-audit')!.style.display).toBe('none')
+  })
+})
+
+describe('IDIO-04 Raio-X em inglês', () => {
+  afterEach(() => setLocale('pt'))
+  test('IDIO-04 ferramentas em inglês', () => {
+    setLocale('en')
+    const en = createRaioX(ui, { annotate }, { scan })
+    expect(en.tools.map((t) => [t.label, t.title])).toEqual([
+      ['Detector', 'List the colors, fonts and spacing on the page'],
+      ['Loupe', 'Pixel zoom with the hex color (click copies, Esc exits)'],
+    ])
+    en.reset()
   })
 })

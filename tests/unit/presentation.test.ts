@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { setLocale } from '@/lib/i18n'
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
 import { openPresentation } from '@/entrypoints/annotator.content/ui/presentation'
 import { createStore, type AnnotationStore } from '@/lib/store'
@@ -150,5 +151,18 @@ describe('presentation', () => {
     expect(ev.defaultPrevented).toBe(false)
     p.close() // idempotente, não chama onClose de novo
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('IDIO-04 Apresentação em inglês', () => {
+  afterEach(() => setLocale('pt'))
+  test('IDIO-04 navegação, aviso de rota e aria-labels em inglês', () => {
+    setLocale('en')
+    store.add(draft({ pathname: '/outra', path: '/outra', viewport: desktop }))
+    store.add(draft({ pathname: '/outra', path: '/outra', viewport: desktop }))
+    present()
+    expect(card().getAttribute('aria-label')).toBe('Annotation presentation')
+    expect(card().querySelector('.pxa-present-where')!.textContent).toBe('annotated at /outra')
+    expect(['Previous', 'Next', 'Exit presentation'].map((l) => !!btn(l))).toEqual([true, true, true])
   })
 })

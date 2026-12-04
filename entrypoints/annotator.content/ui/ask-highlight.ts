@@ -5,6 +5,12 @@ import type { AnnotationStore } from '@/lib/store'
 import { HIGHLIGHT_TIMEOUT_MS, isRecord, type HighlightAnswer } from '@/lib/bridge-protocol'
 import { clamp } from '@/lib/format'
 import { findTarget, type TargetRef } from '@/lib/resolve'
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages(
+  { yes: "That's it", no: 'Not this one', heading: 'Claude asks', label: 'Claude highlight' },
+  { yes: 'É esse', no: 'Não é', heading: 'Claude pergunta', label: 'Destaque do Claude' },
+)
 
 export interface AskHighlight {
   /** Abre o Destaque e devolve a resposta do dev. Lança na hora `not-found` (DEST-05) ou `bad-args`. */
@@ -105,17 +111,17 @@ export function createAskHighlight(ui: UiHost, store: AnnotationStore): AskHighl
 
     return new Promise<HighlightAnswer>((resolve) => {
       const answer = (a: HighlightAnswer) => () => open.finish(a)
-      const yes = el('button', { type: 'button', className: 'pxa-primary', textContent: 'É esse', onclick: answer('sim') })
-      const no = el('button', { type: 'button', textContent: 'Não é', onclick: answer('não') })
+      const yes = el('button', { type: 'button', className: 'pxa-primary', textContent: m('yes'), onclick: answer('sim') })
+      const no = el('button', { type: 'button', textContent: m('no'), onclick: answer('não') })
       const balloon = el(
         'section',
         { className: 'pxa-ask' },
-        el('header', { className: 'pxa-ask-head', textContent: 'Claude pergunta' }),
+        el('header', { className: 'pxa-ask-head', textContent: m('heading') }),
         el('p', { className: 'pxa-ask-msg', textContent: truncate(parsed.message) }),
         el('footer', {}, yes, no),
       )
       balloon.setAttribute('role', 'alertdialog')
-      balloon.setAttribute('aria-label', 'Destaque do Claude')
+      balloon.setAttribute('aria-label', m('label'))
       ui.layer.append(balloon)
 
       const releaseKeys = captureKeys((ev) => (ev.key === 'Escape' ? answer('dispensado') : undefined))

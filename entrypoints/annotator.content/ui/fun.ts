@@ -1,5 +1,5 @@
 import { createKonami } from '@/lib/konami'
-import { defaultProfile, WORK_MODE_LABELS, WORK_MODES, type Profile, type WorkMode } from '@/lib/profile'
+import { defaultProfile, workModeLabel, WORK_MODES, type Profile, type WorkMode } from '@/lib/profile'
 import type { AnnotationStore } from '@/lib/store'
 import { createProfileStorage, type ProfileStorage } from '@/lib/profile-storage'
 import { el } from './dom'
@@ -8,6 +8,17 @@ import { pixelIcon, SPEAKER_OFF, SPEAKER_ON } from './icons'
 import { createMascot } from './mascot'
 import { createSound, type SoundName } from './sound'
 import { applyTheme } from './themes'
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages({
+  mode: 'Mode',
+  soundOff: 'Turn sound off',
+  soundOn: 'Turn sound on',
+}, {
+  mode: 'Modo',
+  soundOff: 'Desligar som',
+  soundOn: 'Ligar som',
+})
 
 /** Onde a Diversão entra no Painel (pontos de inserção de `ui/panel.ts`). */
 export interface PanelMount {
@@ -44,10 +55,10 @@ export function createFun(ui: UiHost, store: AnnotationStore, mount: PanelMount,
   // MODO-01: Copiar ou Claude MCP; o controller ouve o Perfil e liga os controles.
   const mode = el('select', {
     onchange: () => save({ workMode: mode.value as WorkMode }),
-  }, ...WORK_MODES.map((m) => el('option', { value: m, textContent: WORK_MODE_LABELS[m] })))
-  mode.setAttribute('aria-label', 'Modo')
+  }, ...WORK_MODES.map((w) => el('option', { value: w, textContent: workModeLabel(w) })))
+  mode.setAttribute('aria-label', m('mode'))
   const soundBtn = el('button', { type: 'button', className: 'pxa-sound', onclick: () => save({ sound: !profile.sound }) })
-  mount.header.after(el('div', { className: 'pxa-fun-bar' }, el('label', {}, 'Modo ', mode), soundBtn))
+  mount.header.after(el('div', { className: 'pxa-fun-bar' }, el('label', {}, `${m('mode')} `, mode), soundBtn))
 
   /** Aplica na hora e grava no Perfil. */
   function save(change: Partial<Profile>) {
@@ -59,7 +70,7 @@ export function createFun(ui: UiHost, store: AnnotationStore, mount: PanelMount,
     if (ui.layer.dataset.pxaTheme !== p.theme) applyTheme(ui.layer, p.theme)
     if (p.sound !== profile.sound || !soundBtn.firstChild) {
       soundBtn.replaceChildren(pixelIcon(p.sound ? SPEAKER_ON : SPEAKER_OFF))
-      soundBtn.setAttribute('aria-label', p.sound ? 'Desligar som' : 'Ligar som')
+      soundBtn.setAttribute('aria-label', p.sound ? m('soundOff') : m('soundOn'))
       soundBtn.setAttribute('aria-pressed', String(p.sound))
     }
     profile = p

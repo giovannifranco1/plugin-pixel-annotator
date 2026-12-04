@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
+import { setLocale } from '@/lib/i18n'
 import { compareVersions, formatDate, hasNews, inlineParts, parseChangelog } from '@/lib/changelog'
 
 const SAMPLE = `# Changelog do PxA
@@ -90,5 +91,19 @@ describe('changelog: CHANGELOG.md do repositório', () => {
     expect(entries.map((e) => e.version)).toContain(version)
     expect(entries[0]!.version).toBe(version) // a mais nova é a versão atual
     for (const e of entries) expect(e.items.length).toBeGreaterThan(0)
+  })
+
+  test('IDIO-06 CHANGELOG.en.md tem as mesmas versões, datas e quantidade de itens do CHANGELOG.md', () => {
+    const shape = (file: string) => parseChangelog(readFileSync(file, 'utf8')).map((e) => [e.version, e.date, e.items.length])
+    expect(shape('CHANGELOG.en.md')).toEqual(shape('CHANGELOG.md'))
+  })
+
+  test('IDIO-05 data no formato do idioma', () => {
+    setLocale('en')
+    try {
+      expect(formatDate('2026-11-16')).toBe('2026-11-16')
+    } finally {
+      setLocale('pt')
+    }
   })
 })

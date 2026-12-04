@@ -8,6 +8,44 @@ import { makeDraggable } from './draggable'
 import type { UiHost } from './host'
 import { el } from './dom'
 import { circleCheck } from './icons'
+import { defineMessages, formatNumber } from '@/lib/i18n'
+
+const m = defineMessages(
+  {
+    closeReport: 'Close report',
+    rescan: 'Scan again',
+    report: 'Detector report',
+    truncated: (n: string) => `Cut off at ${n} elements.`,
+    stale: 'The page changed. Scan again.',
+    goToNext: (value: string) => `${value}: go to the next element`,
+    alsoVariants: (list: string) => `also ${list}`,
+    alsoTitle: 'Imperceptible difference: counts as the same color',
+    annotate: 'Annotate',
+    scale: (n: number) => `Scale: ${n}px`,
+    allGood: 'all good',
+    restCount: (n: number) => plural(n, 'value with no issue', 'values with no issue'),
+    footer: (n: string, ms: number) => `${n} elements in ${ms} ms`,
+    scanning: 'Scanning…',
+    progress: (n: string) => `${n} elements read…`,
+  },
+  {
+    closeReport: 'Fechar relatório',
+    rescan: 'Varrer de novo',
+    report: 'Relatório do Detector',
+    truncated: (n) => `Cortado em ${n} elementos.`,
+    stale: 'A página mudou. Varra de novo.',
+    goToNext: (value) => `${value}: ir até o próximo elemento`,
+    alsoVariants: (list) => `também ${list}`,
+    alsoTitle: 'Diferença imperceptível: conta como a mesma cor',
+    annotate: 'Anotar',
+    scale: (n) => `Escala: ${n}px`,
+    allGood: 'tudo certo',
+    restCount: (n) => plural(n, 'valor sem problema', 'valores sem problema'),
+    footer: (n, ms) => `${n} elementos em ${ms} ms`,
+    scanning: 'Varrendo…',
+    progress: (n) => `${n} elementos lidos…`,
+  },
+)
 
 export interface AuditReportActions {
   annotate(elements: Element[], note: string): void
@@ -19,7 +57,7 @@ const MAX_HIGHLIGHT = 300
 const MAX_HIGHLIGHT_READS = 2000
 
 const routeKey = () => location.href
-const count = (n: number) => n.toLocaleString('pt-BR')
+const count = formatNumber
 const inViewport = (r: DOMRect) => r.right >= 0 && r.bottom >= 0 && r.left <= innerWidth && r.top <= innerHeight
 
 /** `<span>` só quando há texto. */
@@ -36,10 +74,10 @@ export function createAuditReport(ui: UiHost, actions: AuditReportActions, deps:
   const scan = deps.scan ?? scanDocument
   const head = el('div', { className: 'pxa-audit-head' })
   const close = el('button', { type: 'button', className: 'pxa-icon pxa-head-btn', textContent: '×', onclick: () => hide() })
-  close.setAttribute('aria-label', 'Fechar relatório')
+  close.setAttribute('aria-label', m('closeReport'))
   const header = el('header', {}, head, close)
   const scaleBtn = el('button', { type: 'button', onclick: () => { scale = scale === 4 ? 8 : 4; render() } })
-  const rescan = el('button', { type: 'button', textContent: 'Varrer de novo', onclick: () => void run() })
+  const rescan = el('button', { type: 'button', textContent: m('rescan'), onclick: () => void run() })
   const notices = el('div', { className: 'pxa-audit-notices' })
   const body = el('div', { className: 'pxa-audit-body' })
   const foot = el('div', { className: 'pxa-audit-foot' })
@@ -52,7 +90,7 @@ export function createAuditReport(ui: UiHost, actions: AuditReportActions, deps:
     body,
     foot,
   )
-  box.setAttribute('aria-label', 'Relatório do Detector')
+  box.setAttribute('aria-label', m('report'))
   box.style.display = 'none'
   ui.layer.append(box)
   makeDraggable(box, header) // DETE-11: tira a janela de cima do que o dev está olhando
@@ -69,8 +107,8 @@ export function createAuditReport(ui: UiHost, actions: AuditReportActions, deps:
 
   function renderNotices() {
     const lines: string[] = []
-    if (result?.truncated) lines.push(`Cortado em ${count(SCAN_LIMIT)} elementos.`)
-    if (stale) lines.push('A página mudou. Varra de novo.')
+    if (result?.truncated) lines.push(m('truncated')(count(SCAN_LIMIT)))
+    if (stale) lines.push(m('stale'))
     const fit = report && scaleNotice(report)
     if (fit) lines.push(fit)
     notices.replaceChildren(...lines.map((t) => el('p', { textContent: t })))
@@ -92,23 +130,23 @@ export function createAuditReport(ui: UiHost, actions: AuditReportActions, deps:
       'li',
       { className: 'pxa-audit-row', onmouseenter: () => { hovered = targets() }, onmouseleave: () => { hovered = [] } },
       ...(kind === 'color' ? [swatch(e.value)] : []),
-      el('button', { type: 'button', className: 'pxa-audit-value', textContent: e.value, title: `${e.value}: ir até o próximo elemento`, onclick: goToNext }),
+      el('button', { type: 'button', className: 'pxa-audit-value', textContent: e.value, title: m('goToNext')(e.value), onclick: goToNext }),
       el('span', { className: 'pxa-audit-count', textContent: `${e.count}×` }),
       ...optional('pxa-audit-props', e.props?.join(', ')),
-      ...optional('pxa-audit-props', e.variants && `também ${e.variants.join(', ')}`, 'Diferença imperceptível: conta como a mesma cor'),
+      ...optional('pxa-audit-props', e.variants && m('alsoVariants')(e.variants.join(', ')), m('alsoTitle')),
       ...flagTexts(kind, e, scale).map((t) => el('span', { className: 'pxa-tag', textContent: t })),
       ...optional('pxa-audit-fix', e.suggestion && `→ ${e.suggestion}`), // sugestão só existe em Achado
     )
     li.dataset.value = e.value
     li.dataset.kind = kind
     if (isFinding(e)) {
-      li.append(el('button', { type: 'button', className: 'pxa-audit-annotate', textContent: 'Anotar', onclick: () => actions.annotate(targets(), findingNote(kind, e, scale)) }))
+      li.append(el('button', { type: 'button', className: 'pxa-audit-annotate', textContent: m('annotate'), onclick: () => actions.annotate(targets(), findingNote(kind, e, scale)) }))
     }
     return li
   }
 
   function render() {
-    scaleBtn.textContent = `Escala: ${scale}px`
+    scaleBtn.textContent = m('scale')(scale)
     report = result && buildAuditReport(result.samples, scale)
     renderNotices()
     if (!result || !report) return
@@ -122,12 +160,12 @@ export function createAuditReport(ui: UiHost, actions: AuditReportActions, deps:
         const rest = entries.filter((e) => !isFinding(e))
         const rows = (list: AuditEntry[]) => el('ul', {}, ...list.map((e) => row(kind, e, elements)))
         // DETE-09: Achados à vista; seção sem Achado diz que está tudo certo; o resto recolhido.
-        const top = findings.length ? rows(findings) : el('p', { className: 'pxa-audit-ok' }, circleCheck(), 'tudo certo')
-        const more = rest.length ? [el('details', {}, el('summary', { textContent: plural(rest.length, 'valor sem problema', 'valores sem problema') }), rows(rest))] : []
+        const top = findings.length ? rows(findings) : el('p', { className: 'pxa-audit-ok' }, circleCheck(), m('allGood'))
+        const more = rest.length ? [el('details', {}, el('summary', { textContent: m('restCount')(rest.length) }), rows(rest))] : []
         return [el('h3', { textContent: AUDIT_KINDS[kind].title }), top, ...more]
       }),
     )
-    foot.textContent = `${count(elements.length)} elementos em ${Math.round(result.ms)} ms`
+    foot.textContent = m('footer')(count(elements.length), Math.round(result.ms))
   }
 
   /** Cancela a varredura em andamento e solta a anterior (até 10.000 elementos) e as linhas. */
@@ -143,10 +181,10 @@ export function createAuditReport(ui: UiHost, actions: AuditReportActions, deps:
     reset()
     const id = runId
     stale = false
-    head.textContent = 'Varrendo…'
+    head.textContent = m('scanning')
     foot.textContent = ''
     renderNotices()
-    const r = await scan({ onProgress: (n) => { if (id === runId) foot.textContent = `${count(n)} elementos lidos…` } })
+    const r = await scan({ onProgress: (n) => { if (id === runId) foot.textContent = m('progress')(count(n)) } })
     if (id !== runId || !open) return
     result = r
     scannedAt = routeKey()

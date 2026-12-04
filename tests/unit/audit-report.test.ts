@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { setLocale } from '@/lib/i18n'
 import type { ScanResult } from '@/entrypoints/annotator.content/audit-scan'
 import { createAuditReport } from '@/entrypoints/annotator.content/ui/audit-report'
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
@@ -195,5 +196,19 @@ describe('audit-report', () => {
     expect(highlighted()).toHaveLength(0)
     expect(onClose).toHaveBeenCalled()
     expect(report.isOpen()).toBe(false)
+  })
+})
+
+describe('IDIO-04 Detector em inglês', () => {
+  afterEach(() => setLocale('pt'))
+  test('IDIO-04 botões, rodapé e aria-labels em inglês', async () => {
+    setLocale('en')
+    await openReport(fakeScan(true))
+    expect(button('Scan again')).toBeDefined()
+    expect(button('Scale: 4px')).toBeDefined()
+    expect($('.pxa-audit')!.getAttribute('aria-label')).toBe('Detector report')
+    expect(button('Close report')).toBeDefined()
+    expect($('.pxa-audit-foot')!.textContent).toContain('40 elements in')
+    expect($('.pxa-audit-notices')!.textContent).toContain('Cut off at 10,000 elements.')
   })
 })

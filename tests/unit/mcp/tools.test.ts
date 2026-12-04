@@ -73,7 +73,7 @@ describe('tools', () => {
     const r = await tools.pxa_pair()
     expect(r.isError).toBeFalsy()
     expect(text(r)).toContain('PXA-4F9K')
-    expect(text(r)).toContain('Configurações → Conexão MCP')
+    expect(text(r)).toContain('Settings → MCP connection / Configurações → Conexão MCP') // IDIO-08
     expect(text(r)).toMatch(/5 minutos/)
   })
 

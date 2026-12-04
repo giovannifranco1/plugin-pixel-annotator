@@ -5,6 +5,24 @@ import { shotFiles, zipName } from '@/lib/export-names'
 import { buildManifest, MANIFEST_FILE } from '@/lib/manifest'
 import type { UiHost } from './ui/host'
 import { showToast } from './ui/toast'
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages(
+  {
+    zipExported: 'Zip exported',
+    exportFailed: 'Export failed',
+    annotationCopied: (n: number) => `Annotation ${n} copied`,
+    markdownCopied: 'Markdown copied',
+    copyFailed: "Couldn't copy. Use Export .zip.",
+  },
+  {
+    zipExported: 'Zip exportado',
+    exportFailed: 'Falha ao exportar',
+    annotationCopied: (n) => `Anotação ${n} copiada`,
+    markdownCopied: 'Markdown copiado',
+    copyFailed: 'Não consegui copiar. Use Exportar .zip.',
+  },
+)
 
 const origin = () => location.host || location.origin
 
@@ -35,10 +53,10 @@ export async function exportZip(ui: UiHost, store: AnnotationStore, now = new Da
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
     store.markExported()
-    showToast(ui, 'Zip exportado')
+    showToast(ui, m('zipExported'))
     return true
   } catch {
-    showToast(ui, 'Falha ao exportar')
+    showToast(ui, m('exportFailed'))
     return false
   }
 }
@@ -49,10 +67,10 @@ export async function copyMarkdown(ui: UiHost, store: AnnotationStore, ids?: rea
     if (!navigator.clipboard?.writeText) throw new Error('clipboard indisponível')
     const list = ids ? store.list().filter((a) => ids.includes(a.id)) : store.list()
     await navigator.clipboard.writeText(renderCompactMarkdown(list, { origin: origin() }))
-    showToast(ui, ids && list.length === 1 ? `Anotação ${list[0]!.number} copiada` : 'Markdown copiado')
+    showToast(ui, ids && list.length === 1 ? m('annotationCopied')(list[0]!.number) : m('markdownCopied'))
     return true
   } catch {
-    showToast(ui, 'Não consegui copiar. Use Exportar .zip.')
+    showToast(ui, m('copyFailed'))
     return false
   }
 }
