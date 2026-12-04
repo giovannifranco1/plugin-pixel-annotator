@@ -25,6 +25,7 @@ export const test = base.extend<Fixtures>({
   sw: async ({ context }, use) => {
     let [sw] = context.serviceWorkers()
     if (!sw) sw = await context.waitForEvent('serviceworker')
+    await setProfileLocale(sw)
     await use(sw)
   },
   toggle: async ({ sw }, use) => {
@@ -37,6 +38,19 @@ export const test = base.extend<Fixtures>({
 })
 
 export const expect = test.expect
+
+/**
+ * Os E2E foram escritos com a interface em português: grava `locale: 'pt'` no perfil antes da primeira página.
+ * O inglês padrão tem testes próprios (idioma.spec.ts), que passam `en`.
+ */
+export async function setProfileLocale(sw: Worker, locale: 'pt' | 'en' = 'pt'): Promise<void> {
+  await sw.evaluate(async (l) => {
+    const chrome = (globalThis as any).chrome
+    const key = 'pxa:profile'
+    const cur = (await chrome.storage.local.get(key))[key] ?? {}
+    await chrome.storage.local.set({ [key]: { ...cur, locale: l } })
+  }, locale)
+}
 
 /** Raiz da UI do PxA. Locators do Playwright atravessam shadow root aberto. */
 export const pxa = (page: Page) => page.locator('pxa-root')

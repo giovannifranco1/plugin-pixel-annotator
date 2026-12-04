@@ -30,7 +30,7 @@ O pareamento é feito uma vez e vale para as próximas sessões.
 
 1. Ligue o PxA numa aba (clique no ícone da extensão).
 2. No Claude Code, rode `/pxa:connect` (ou peça "conecta no PxA"). O Claude chama `pxa_pair` e mostra um código como `PXA-4F9K`.
-3. No menu ⋮ do Painel, abra **Configurações** (ou as opções da extensão no navegador) e vá em **Conexão MCP**.
+3. No menu ⋮ do Painel, abra **Settings** / **Configurações** (ou as opções da extensão no navegador) e vá em **MCP connection** / **Conexão MCP**. A extensão vem em inglês; o português fica em Settings → Profile → Language.
 4. Confira a **Porta**, cole o código e clique em **Parear**. A tela passa a mostrar **Conectado**.
 
 Se o código estiver errado, expirado ou já usado, a tela avisa e continua em "Não pareado": peça outro ao Claude.

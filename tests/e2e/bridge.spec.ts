@@ -513,7 +513,7 @@ test('SEGC-03 com Pré-visualizar CSS desligado, preview_css e propose_variants 
     await callTool(server.mcp, 'propose_variants', { id, variants: VARIANTS }),
   ]) {
     expect(res.isError).toBe(true)
-    expect(toolText(res)).toContain('desligou a ação Pré-visualizar CSS')
+    expect(toolText(res)).toContain('desligou a ação Preview CSS / Pré-visualizar CSS') // IDIO-08: rótulo nos dois idiomas
   }
   await expect(picker(page)).toBeHidden()
   expect(await saveBg(page)).toBe(ORIGINAL_BG)

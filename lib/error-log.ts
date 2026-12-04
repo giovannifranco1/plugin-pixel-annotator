@@ -1,5 +1,25 @@
 import type { PageError, PageErrorKind } from './types'
 import { plural } from './format'
+import { defineMessages } from './i18n'
+
+const m = defineMessages(
+  {
+    networkFailure: 'network failure',
+    console: 'console.error',
+    exception: 'error',
+    rejection: 'rejected promise',
+    network: 'network',
+    count: (n: number) => plural(n, 'error', 'errors'),
+  },
+  {
+    networkFailure: 'falha de rede',
+    console: 'console.error',
+    exception: 'erro',
+    rejection: 'promise rejeitada',
+    network: 'rede',
+    count: (n) => plural(n, 'erro', 'erros'),
+  },
+)
 
 export const ERROR_LOG_MAX = 50
 export const ERROR_MESSAGE_LIMIT = 500
@@ -24,7 +44,7 @@ export function sanitizeUrl(url: string, base?: string): string {
   }
 }
 
-const networkMessage = (e: PageError) => `${e.method ?? 'GET'} ${e.url ?? ''} → ${e.status ? e.status : 'falha de rede'}`
+const networkMessage = (e: PageError) => `${e.method ?? 'GET'} ${e.url ?? ''} → ${e.status ? e.status : m('networkFailure')}`
 const keyOf = (e: PageError) => [e.kind, e.message, e.source, e.method, e.url, e.status].join('|')
 
 /**
@@ -61,11 +81,12 @@ export function createErrorLog({ max = ERROR_LOG_MAX, now = () => new Date(), ba
 
 export type ErrorLog = ReturnType<typeof createErrorLog>
 
-const ERROR_LABEL: Record<PageErrorKind, string> = { console: 'console.error', exception: 'erro', rejection: 'promise rejeitada', network: 'rede' }
-
-/** Uma linha legível do erro, sem horário: usada no editor de nota e no feedback.md. */
+/**
+ * Uma linha legível do erro, sem horário: usada no editor de nota e no feedback.md. O log roda no main world,
+ * que não conhece o idioma da interface: a mensagem de rede é remontada aqui a partir dos campos (IDIO-04).
+ */
 export const errorText = (e: PageError): string =>
-  `${ERROR_LABEL[e.kind]}: ${e.message}${e.source ? ` (${e.source})` : ''}${e.count > 1 ? ` ×${e.count}` : ''}`
+  `${m(e.kind satisfies PageErrorKind)}: ${e.kind === 'network' ? clip(networkMessage(e)) : e.message}${e.source ? ` (${e.source})` : ''}${e.count > 1 ? ` ×${e.count}` : ''}`
 
 /** "⚠ N erros" do editor de nota e do markdown compacto. */
-export const errorCountLabel = (n: number): string => `⚠ ${plural(n, 'erro', 'erros')}`
+export const errorCountLabel = (n: number): string => `⚠ ${m('count')(n)}`

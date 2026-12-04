@@ -1,10 +1,24 @@
-import { createOptionsUi } from '@/entrypoints/options/options-ui'
+import { createOptionsUi, settingsTitle } from '@/entrypoints/options/options-ui'
+import { defineMessages } from '@/lib/i18n'
 import type { PxaMessage } from '@/lib/messages'
 import type { ProfileStorage } from '@/lib/profile-storage'
 import type { MessageListener } from '../bridge-link'
 import { captureKeys, el, trapKeys } from './dom'
 import { makeDraggable } from './draggable'
 import type { UiHost } from './host'
+
+const m = defineMessages(
+  {
+    openTab: 'Open in a tab',
+    openTabTitle: "Open the browser's options page",
+    close: 'Close settings',
+  },
+  {
+    openTab: 'Abrir numa aba',
+    openTabTitle: 'Abrir a página de opções do navegador',
+    close: 'Fechar configurações',
+  },
+)
 
 export interface SettingsDeps {
   /** `runtime.sendMessage` ao background (status, pair, probe, disconnect, reconnect, open-options). */
@@ -23,15 +37,15 @@ export function createSettings(ui: UiHost, deps: SettingsDeps) {
   let mounted: ReturnType<typeof createOptionsUi> | null = null
   let releaseKeys: (() => void) | null = null
 
-  const openTab = el('button', { type: 'button', className: 'pxa-head-btn', textContent: 'Abrir numa aba' })
-  openTab.title = 'Abrir a página de opções do navegador'
+  const openTab = el('button', { type: 'button', className: 'pxa-head-btn', textContent: m('openTab') })
+  openTab.title = m('openTabTitle')
   openTab.addEventListener('click', () => void Promise.resolve(deps.send({ type: 'pxa:open-options' })).catch(() => {})) // JANE-06
   const close = el('button', { type: 'button', className: 'pxa-icon pxa-head-btn', textContent: '×', onclick: () => hide() })
-  close.setAttribute('aria-label', 'Fechar configurações')
-  const header = el('header', {}, el('span', { className: 'pxa-settings-title', textContent: 'Configurações do PxA' }), openTab, close)
+  close.setAttribute('aria-label', m('close'))
+  const header = el('header', {}, el('span', { className: 'pxa-settings-title', textContent: settingsTitle() }), openTab, close)
   const body = el('div', { className: 'pxa-settings-body' })
   const box = el('section', { className: 'pxa-window pxa-settings' }, header, body)
-  box.setAttribute('aria-label', 'Configurações do PxA')
+  box.setAttribute('aria-label', settingsTitle())
   box.style.display = 'none'
   trapKeys(box) // JANE-07: digitar na Porta, no Código ou nos Sites não chega à página
   ui.layer.append(box)

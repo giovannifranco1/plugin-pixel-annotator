@@ -5,6 +5,7 @@ import type { MessageListener } from '@/entrypoints/annotator.content/bridge-lin
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
 import { createSettings } from '@/entrypoints/annotator.content/ui/settings'
 import { STYLES } from '@/entrypoints/annotator.content/ui/styles'
+import { setLocale } from '@/lib/i18n'
 import { KONAMI } from '@/lib/konami'
 import type { BridgeStatus, PxaMessage } from '@/lib/messages'
 import { defaultProfile, PROFILE_KEY, type Profile } from '@/lib/profile'
@@ -218,5 +219,23 @@ describe('janela de Configurações', () => {
     c.toggle()
     expect(visible()).toBe(false)
     expect(listeners.size).toBe(0)
+  })
+})
+
+describe('janela de Configurações em inglês', () => {
+  afterEach(() => setLocale('pt'))
+
+  test('IDIO-04 título, botões e rótulos acessíveis em inglês', async () => {
+    setLocale('en')
+    openWindow()
+    await flush()
+    const box = ui.root.querySelector<HTMLElement>('.pxa-settings')!
+    expect(box.getAttribute('aria-label')).toBe('PxA Settings')
+    expect(box.querySelector('.pxa-settings-title')!.textContent).toBe('PxA Settings')
+    const [openTab, close] = [...box.querySelectorAll<HTMLButtonElement>('header button')]
+    expect(openTab!.textContent).toBe('Open in a tab')
+    expect(openTab!.title).toBe("Open the browser's options page")
+    expect(close!.getAttribute('aria-label')).toBe('Close settings')
+    expect(box.querySelector('section > h2')!.textContent).toBe('MCP connection')
   })
 })

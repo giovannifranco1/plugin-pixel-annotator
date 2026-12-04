@@ -157,6 +157,11 @@ function itemOf({ origin, annotation: a, tabIds }: RegistryItem) {
   }
 }
 
+// IDIO-08: o servidor não sabe o idioma da extensão (inglês por padrão, português opcional). Onde o texto manda o
+// dev a um lugar da tela, cita o rótulo nos dois idiomas. Os rótulos vêm do catálogo de entrypoints/options/options-ui.ts.
+const MCP_SETTINGS = 'Settings → MCP connection / Configurações → Conexão MCP'
+const CLAUDE_CAN = 'Settings → Claude can… / Configurações → Claude pode…'
+
 /** Tool handlers, independent of the MCP transport (tests call them directly). */
 export function createToolHandlers({ bridge, registry, pairing, port: currentPort, movePort, tabReturnMs = TAB_RETURN_MS, reconnectMs = RECONNECT_MS }: ToolDeps) {
   function busyCheck(): ToolResult | null {
@@ -166,7 +171,7 @@ export function createToolHandlers({ bridge, registry, pairing, port: currentPor
       s.byPxa
         ? `O PxA está conectado a outra sessão do Claude Code (porta ${currentPort()}). Feche a outra sessão ou troque de porta com /pxa:connect <porta>.`
         : `A porta ${currentPort()} está ocupada por outro programa. Feche esse programa ou troque de porta com /pxa:connect <porta> ` +
-            '(e ajuste a Porta em Configurações → Conexão MCP na extensão).',
+            `(e ajuste a Porta em ${MCP_SETTINGS} na extensão).`,
     )
   }
 
@@ -177,7 +182,7 @@ export function createToolHandlers({ bridge, registry, pairing, port: currentPor
         '1. Instale a extensão PixelAnnotator (PxA) no Chrome ou no Firefox.',
         '2. Abra a página que quer anotar e clique no ícone do PxA para ligá-lo na aba.',
         '3. Chame a ferramenta pxa_pair para gerar um código de pareamento.',
-        `4. Na extensão, abra Configurações → Conexão MCP (Porta ${currentPort()}), cole o código e confirme.`,
+        `4. Na extensão, abra ${MCP_SETTINGS} (Port/Porta ${currentPort()}), cole o código e confirme.`,
         'Se já estava pareado, confira se o PxA está ligado em alguma aba: a extensão reconecta sozinha.',
       ].join('\n'),
     )
@@ -204,14 +209,14 @@ export function createToolHandlers({ bridge, registry, pairing, port: currentPor
       case 'not-linked':
         return 'A aba não está ligada ao PxA (ou foi fechada). Peça ao dev para clicar no ícone do PxA na aba.'
       case 'site-blocked':
-        return 'Erro: site não liberado. O dev limitou os Sites liberados nas Configurações do PxA e esta origem não está na lista.'
+        return 'Erro: site não liberado. O dev limitou os Allowed sites / Sites liberados nas Configurações do PxA e esta origem não está na lista.'
       case 'disabled:highlight':
-        return 'O dev desligou a ação Destacar em Configurações → Claude pode…. Pergunte ao dev em texto qual é o elemento.'
+        return `O dev desligou a ação Highlight element / Destacar elemento em ${CLAUDE_CAN}. Pergunte ao dev em texto qual é o elemento.`
       case 'disabled:resolve':
-        return 'O dev desligou a ação Resolver em Configurações → Claude pode…. Avise o dev em texto o que foi resolvido.'
+        return `O dev desligou a ação Resolve annotations / Resolver anotações em ${CLAUDE_CAN}. Avise o dev em texto o que foi resolvido.`
       case 'disabled:preview':
         return (
-          'O dev desligou a ação Pré-visualizar CSS em Configurações → Claude pode…. ' +
+          `O dev desligou a ação Preview CSS / Pré-visualizar CSS em ${CLAUDE_CAN}. ` +
           'Descreva as opções ao dev em texto ou aplique direto no código.'
         )
       case NOT_FOUND_ELEMENT:
@@ -288,8 +293,8 @@ export function createToolHandlers({ bridge, registry, pairing, port: currentPor
           `Vale por ${plural(minutes, 'minuto', 'minutos')} e só pode ser usado uma vez.`,
           'Peça ao dev para:',
           '1. Clicar no ícone do PxA numa aba (para ligar o PxA).',
-          '2. No menu ⋮ do Painel, abrir Configurações → Conexão MCP.',
-          `3. Conferir a Porta (${currentPort()}), colar o código e confirmar. A tela mostra "Conectado".`,
+          `2. No menu ⋮ do Painel, abrir ${MCP_SETTINGS}.`,
+          `3. Conferir a Port/Porta (${currentPort()}), colar o código e confirmar. A tela mostra "Connected" / "Conectado".`,
         ].join('\n'),
       )
     },

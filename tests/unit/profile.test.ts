@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { defaultProfile, normalizeProfile } from '@/lib/profile'
 
-const NEW = { bridgePort: 7357, claude: { highlight: true, resolve: true, preview: true, variants: 4 }, sites: [] as string[], capture: { shot: true, css: true, errors: true, errorWindowMs: 60_000 }, workMode: 'markdown' as const }
+const NEW = { bridgePort: 7357, claude: { highlight: true, resolve: true, preview: true, variants: 4 }, sites: [] as string[], capture: { shot: true, css: true, errors: true, errorWindowMs: 60_000 }, workMode: 'markdown' as const, locale: 'en' as const }
 
 describe('perfil', () => {
   test('SOM-01 perfil padrão: som desligado, tema Padrão', () => {
@@ -91,5 +91,11 @@ describe('perfil: configurações da ponte', () => {
     expect(normalizeProfile({ workMode: 'channel' }).workMode).toBe('markdown')
     expect(normalizeProfile({ workMode: 'telepatia' }).workMode).toBe('markdown')
     expect(normalizeProfile({ sendMode: 'channel' })).not.toHaveProperty('sendMode')
+  })
+
+  test('IDIO-01 idioma: padrão inglês; Português é gravado; inválido volta ao inglês', () => {
+    expect(defaultProfile().locale).toBe('en')
+    expect(normalizeProfile({ locale: 'pt' }).locale).toBe('pt')
+    for (const v of ['es', 'pt-BR', 1, null]) expect(normalizeProfile({ locale: v }).locale).toBe('en')
   })
 })

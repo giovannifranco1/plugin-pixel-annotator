@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { setLocale } from '@/lib/i18n'
 import { renderCompactMarkdown, renderMarkdown, section } from '@/lib/markdown'
 import { annotation, TWO } from './fixtures/annotations'
 import type { VariantRound } from '@/lib/types'
@@ -238,4 +239,20 @@ describe('markdown', () => {
       expect(renderMarkdown(TWO, meta)).not.toContain('Variantes')
     })
   })
+})
+
+test('IDIO-05 export em inglês: título, data en-US e instrução para o Claude', () => {
+  setLocale('en')
+  try {
+    const md = renderMarkdown(TWO, meta)
+    expect(md).toContain('# PxA feedback — localhost:3000')
+    expect(md).toContain('- **Generated at:**')
+    expect(md).toContain('2026-11-13 14:32')
+    expect(md).toContain('- **Annotations:** 2')
+    expect(md).toContain('**For Claude Code:**')
+    expect(md).not.toContain('Gerado em')
+    expect(fencesBalanced(md)).toBe(true)
+  } finally {
+    setLocale('pt')
+  }
 })

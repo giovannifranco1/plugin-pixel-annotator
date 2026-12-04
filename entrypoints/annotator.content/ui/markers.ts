@@ -4,6 +4,13 @@ import type { AnnotationStore } from '@/lib/store'
 import { resolveAnnotation } from '@/lib/resolve'
 import { CATEGORY_COLOR, categoryOf } from '@/lib/viewport'
 import { pixelIcon, RESOLVED_CHECK } from './icons'
+import { defineMessages } from '@/lib/i18n'
+
+const msg = defineMessages({
+  doneTitle: (n: string) => `#${n} resolved — click to send it again with a follow-up`,
+}, {
+  doneTitle: (n) => `#${n} resolvida — clique para mandar de novo com um ajuste`,
+})
 
 /** AJUS-01: check na cor do texto do marcador, sobre o verde da Resolvida. */
 const DONE_CHECK = RESOLVED_CHECK.map((row) => row.replace(/M/g, 'K'))
@@ -104,7 +111,7 @@ export function createMarkers(ui: UiHost, store: AnnotationStore, deps: MarkerDe
           m.node.classList.toggle('pxa-marker--done', isDone)
           m.node.replaceChildren(...(isDone ? [pixelIcon(DONE_CHECK)] : []), number!)
           m.node.style.background = isDone ? DONE_COLOR : CATEGORY_COLOR[category as keyof typeof CATEGORY_COLOR]
-          m.node.title = isDone ? `#${number} resolvida — clique para mandar de novo com um ajuste` : ''
+          m.node.title = isDone ? msg('doneTitle')(number!) : ''
         }
       }
     }

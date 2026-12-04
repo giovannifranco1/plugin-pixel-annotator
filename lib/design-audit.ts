@@ -1,4 +1,42 @@
 import { deltaE, hex2, parseCssColor, toHex, type Rgba } from './color'
+import { defineMessages } from './i18n'
+
+type Subject = [one: string, many: string]
+// IDIO-04: textos do Raio-X (relatório, cabeçalho e nota do Achado).
+const m = defineMessages(
+  {
+    use: (v: string) => `use ${v}`,
+    useEither: (lo: number, hi: number) => `use ${lo}px or ${hi}px`,
+    colorTitle: 'Colors', colorSubjectOne: 'color', colorSubjectMany: 'colors', colorSimilar: 'similar',
+    sizeTitle: 'Font sizes', sizeSubjectOne: 'font size', sizeSubjectMany: 'font sizes', sizeSimilar: 'similar',
+    familyTitle: 'Families', familySubjectOne: 'family', familySubjectMany: 'families', familySimilar: 'similar',
+    spacingTitle: 'Spacing', spacingSubjectOne: 'spacing value', spacingSubjectMany: 'spacing values', spacingSimilar: 'similar',
+    findingOne: 'finding', findingMany: 'findings',
+    noFindings: 'No findings',
+    offScaleCount: (count: string, scale: number) => `${count} off the ${scale}px scale`,
+    scaleNotice: (pct: number, scale: number) => `Only ${pct}% of spacing values follow the ${scale}px scale: the page may use another scale.`,
+    offScale: (scale: number) => `off the ${scale}px scale`,
+    similar: (word: string, to: string) => `${word} to ${to}`,
+    defaultFont: (long: boolean, to: string) => `${long ? 'is the ' : ''}browser default font (the page uses ${to})`,
+    elementOne: 'element', elementMany: 'elements',
+  },
+  {
+    use: (v) => `usar ${v}`,
+    useEither: (lo, hi) => `usar ${lo}px ou ${hi}px`,
+    colorTitle: 'Cores', colorSubjectOne: 'cor', colorSubjectMany: 'cores', colorSimilar: 'parecida',
+    sizeTitle: 'Tamanhos de fonte', sizeSubjectOne: 'tamanho de fonte', sizeSubjectMany: 'tamanhos de fonte', sizeSimilar: 'parecido',
+    familyTitle: 'Famílias', familySubjectOne: 'família', familySubjectMany: 'famílias', familySimilar: 'parecida',
+    spacingTitle: 'Espaçamentos', spacingSubjectOne: 'espaçamento', spacingSubjectMany: 'espaçamentos', spacingSimilar: 'parecido',
+    findingOne: 'achado', findingMany: 'achados',
+    noFindings: 'Nenhum achado',
+    offScaleCount: (count, scale) => `${count} fora da escala de ${scale}px`,
+    scaleNotice: (pct, scale) => `Só ${pct}% dos espaçamentos seguem a escala de ${scale}px: a página talvez use outra escala.`,
+    offScale: (scale) => `fora da escala de ${scale}px`,
+    similar: (word, to) => `${word} com ${to}`,
+    defaultFont: (long, to) => `${long ? 'é a ' : ''}fonte padrão do navegador (a página usa ${to})`,
+    elementOne: 'elemento', elementMany: 'elementos',
+  },
+)
 
 export const SPACING_PROPS = [
   'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
@@ -201,7 +239,7 @@ function markSimilar<K>(entries: AuditEntry[], sim: Similarity<K>): AuditEntry[]
       entry.flags.push('similar')
       entry.similarTo = seed.value
       entry.similarCount = seed.count
-      entry.suggestion = `usar ${seed.value}`
+      entry.suggestion = m('use')(seed.value)
     } else {
       seeds.push({ entry, key: k })
     }
@@ -217,7 +255,7 @@ function markDefaultFonts(families: AuditEntry[]) {
     if (f === dominant || !DEFAULT_FAMILIES.has(f.value.toLowerCase()) || !rareNear(f, dominant)) continue
     f.flags.push('default-font')
     f.similarTo = dominant.value
-    f.suggestion = 'usar font-family: inherit'
+    f.suggestion = m('use')('font-family: inherit')
   }
 }
 
@@ -293,7 +331,7 @@ export function buildAuditReport(samples: readonly AuditSample[], scale: AuditSc
     if (isOnScale(px, scale)) continue
     const [lo, hi] = scaleNeighbors(px, scale)
     e.flags.push('off-scale')
-    e.suggestion = lo > 0 && lo !== hi ? `usar ${lo}px ou ${hi}px` : `usar ${hi}px`
+    e.suggestion = lo > 0 && lo !== hi ? m('useEither')(lo, hi) : m('use')(`${hi}px`)
   }
   return {
     scale,
@@ -314,12 +352,19 @@ function fit(spacings: AuditEntry[]): number {
 
 export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
-/** Uma linha por tipo de seção: título no relatório, palavras na nota e no cabeçalho. */
-export const AUDIT_KINDS: Record<AuditKind, { title: string; subject: [one: string, many: string]; similar: string; entries(r: AuditReport): AuditEntry[] }> = {
-  color: { title: 'Cores', subject: ['cor', 'cores'], similar: 'parecida', entries: (r) => r.colors },
-  'font-size': { title: 'Tamanhos de fonte', subject: ['tamanho de fonte', 'tamanhos de fonte'], similar: 'parecido', entries: (r) => r.fontSizes },
-  'font-family': { title: 'Famílias', subject: ['família', 'famílias'], similar: 'parecida', entries: (r) => r.families },
-  spacing: { title: 'Espaçamentos', subject: ['espaçamento', 'espaçamentos'], similar: 'parecido', entries: (r) => r.spacings },
+/** Uma linha por tipo de seção: título no relatório, palavras na nota e no cabeçalho (lidos no idioma atual). */
+interface KindInfo { readonly title: string; readonly subject: Subject; readonly similar: string; entries(r: AuditReport): AuditEntry[] }
+const kind = (prefix: 'color' | 'size' | 'family' | 'spacing', entries: (r: AuditReport) => AuditEntry[]): KindInfo => ({
+  get title() { return m(`${prefix}Title`) },
+  get subject(): Subject { return [m(`${prefix}SubjectOne`), m(`${prefix}SubjectMany`)] },
+  get similar() { return m(`${prefix}Similar`) },
+  entries,
+})
+export const AUDIT_KINDS: Record<AuditKind, KindInfo> = {
+  color: kind('color', (r) => r.colors),
+  'font-size': kind('size', (r) => r.fontSizes),
+  'font-family': kind('family', (r) => r.families),
+  spacing: kind('spacing', (r) => r.spacings),
 }
 
 /** Seções na ordem do relatório. */
@@ -330,11 +375,11 @@ export function auditHeadline(r: AuditReport): string {
   const count = (kind: AuditKind) => plural(AUDIT_KINDS[kind].entries(r).length, ...AUDIT_KINDS[kind].subject)
   const findings = KIND_LIST.reduce((n, kind) => n + AUDIT_KINDS[kind].entries(r).filter(isFinding).length, 0)
   return [
-    findings ? plural(findings, 'achado', 'achados') : 'Nenhum achado',
+    findings ? plural(findings, m('findingOne'), m('findingMany')) : m('noFindings'),
     count('color'),
     count('font-size'),
     count('font-family'),
-    `${plural(r.offScale, ...AUDIT_KINDS.spacing.subject)} fora da escala de ${r.scale}px`,
+    m('offScaleCount')(plural(r.offScale, ...AUDIT_KINDS.spacing.subject), r.scale),
   ].join(' · ')
 }
 
@@ -344,14 +389,14 @@ const SCALE_FIT_MIN = 0.5
 /** Aviso de escala que não serve à página, ou `null`. */
 export function scaleNotice(r: AuditReport): string | null {
   if (r.scaleFit >= SCALE_FIT_MIN) return null
-  return `Só ${Math.round(r.scaleFit * 100)}% dos espaçamentos seguem a escala de ${r.scale}px: a página talvez use outra escala.`
+  return m('scaleNotice')(Math.round(r.scaleFit * 100), r.scale)
 }
 
 /** Motivo de cada marca: curto na etiqueta do relatório, completo na nota. */
 function reason(kind: AuditKind, flag: AuditFlag, e: AuditEntry, scale: number, long: boolean): string {
-  if (flag === 'off-scale') return `fora da escala de ${scale}px`
-  if (flag === 'similar') return `${AUDIT_KINDS[kind].similar} com ${e.similarTo}${long ? '' : ` (${e.similarCount}×)`}`
-  return `${long ? 'é a ' : ''}fonte padrão do navegador (a página usa ${e.similarTo})`
+  if (flag === 'off-scale') return m('offScale')(scale)
+  if (flag === 'similar') return `${m('similar')(AUDIT_KINDS[kind].similar, e.similarTo ?? '')}${long ? '' : ` (${e.similarCount}×)`}`
+  return m('defaultFont')(long, e.similarTo ?? '')
 }
 
 /** Etiquetas da linha do relatório. */
@@ -362,5 +407,5 @@ export function findingNote(kind: AuditKind, e: AuditEntry, scale: number): stri
   const where = e.props?.length ? ` (${e.props.join(', ')})` : ''
   const why = e.flags.map((f) => reason(kind, f, e, scale, true)).join('; ')
   const fix = e.suggestion ? `: ${e.suggestion}` : ''
-  return `[Raio-X] ${AUDIT_KINDS[kind].subject[0]} ${e.value}${where} ${why}${fix} (${plural(e.count, 'elemento', 'elementos')})`
+  return `[Raio-X] ${AUDIT_KINDS[kind].subject[0]} ${e.value}${where} ${why}${fix} (${plural(e.count, m('elementOne'), m('elementMany'))})`
 }

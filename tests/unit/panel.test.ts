@@ -6,6 +6,7 @@ import { STYLES } from '@/entrypoints/annotator.content/ui/styles'
 import { CLAUDE_MASCOT, CLAUDE_PALETTE, CLIPBOARD, COMMENT_PLUS, pixelIcon, SEND, SPARKLE } from '@/entrypoints/annotator.content/ui/icons'
 import { createStore, type AnnotationStore } from '@/lib/store'
 import { draft } from './fixtures/annotations'
+import { setLocale } from '@/lib/i18n'
 
 let ui: UiHost
 let store: AnnotationStore
@@ -759,4 +760,20 @@ describe('panel: Mandar pro Claude, scanner e conexão', () => {
     panel.setClaudeMode(false)
     expect(conx().hidden).toBe(true)
   })
+})
+
+test('IDIO-04 painel em inglês: menu de ações e rótulos', () => {
+  ui.host.remove()
+  setLocale('en')
+  try {
+    ui = createHost()
+    panel = createPanel(ui, store, actions)
+    panel.show()
+    $<HTMLButtonElement>('header button[aria-label="Actions"]')!.click()
+    const items = $$('.pxa-menu .pxa-menu-item').map((b) => b.textContent)
+    expect(items).toEqual(expect.arrayContaining(['Present', 'Export .zip', 'Settings', 'Changelog']))
+    expect($('button[aria-label="Ações"]')).toBeNull()
+  } finally {
+    setLocale('pt')
+  }
 })

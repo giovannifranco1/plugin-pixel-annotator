@@ -1,5 +1,6 @@
 import { DEFAULT_PORT, isRecord, isValidPort, normalizeOrigin } from '@/lib/bridge-protocol'
 import { DEFAULT_VARIANT_COUNTS, type VariantCount } from '@/lib/types'
+import { DEFAULT_LOCALE, defineMessages, isLocale, type Locale } from '@/lib/i18n'
 
 /** Chave do Perfil em `storage.local`: é do dev, não do site. */
 export const PROFILE_KEY = 'pxa:profile'
@@ -30,11 +31,15 @@ export interface Profile {
   capture: { shot: boolean; css: boolean; errors: boolean; errorWindowMs: ErrorWindowMs }
   /** Modo de trabalho do Painel (MODO-01): `markdown` = Copiar (só anotar e copiar); `claude` = Claude MCP (envio pela Ponte, scanner e mascote). */
   workMode: WorkMode
+  /** Idioma da interface e do export (IDIO-01): inglês por padrão. */
+  locale: Locale
 }
 
 export const WORK_MODES = ['markdown', 'claude'] as const
 export type WorkMode = (typeof WORK_MODES)[number]
-export const WORK_MODE_LABELS: Record<WorkMode, string> = { markdown: 'Copiar', claude: 'Claude MCP' }
+const m = defineMessages({ markdown: 'Copy', claude: 'Claude MCP' }, { markdown: 'Copiar', claude: 'Claude MCP' })
+/** Rótulo do modo no idioma atual (MODO-01). */
+export const workModeLabel = (mode: WorkMode): string => m(mode)
 
 export const ERROR_WINDOWS = [30_000, 60_000, 300_000] as const
 export type ErrorWindowMs = (typeof ERROR_WINDOWS)[number]
@@ -49,6 +54,7 @@ export function defaultProfile(): Profile {
     sites: [],
     capture: { shot: true, css: true, errors: true, errorWindowMs: 60_000 },
     workMode: 'markdown',
+    locale: DEFAULT_LOCALE,
   }
 }
 
@@ -85,5 +91,6 @@ export function normalizeProfile(raw: unknown): Profile {
     if (ERROR_WINDOWS.includes(c.errorWindowMs as ErrorWindowMs)) p.capture.errorWindowMs = c.errorWindowMs as ErrorWindowMs
   }
   if (WORK_MODES.includes(raw.workMode as WorkMode)) p.workMode = raw.workMode as WorkMode
+  if (isLocale(raw.locale)) p.locale = raw.locale // IDIO-01: Perfil antigo, sem idioma, fica em inglês
   return p
 }

@@ -51,6 +51,9 @@ export const SETTINGS_CSS = `
 .pxa-page .pxa-grow { display: flex; align-items: center; flex: 1 1 260px; gap: 8px; min-width: 0; }
 /* Código e Porta: rótulo em coluna fixa (fonte mono), para os campos começarem alinhados. */
 .pxa-page .pxa-field-label { flex: none; width: 6ch; }
+/* Perfil: rótulos ("Language"/"Idioma", "Theme"/"Tema") e seletores do mesmo tamanho, um embaixo do outro. */
+.pxa-page .pxa-field-label-wide { width: 9ch; }
+.pxa-page .pxa-field-label-wide + select { min-width: 15ch; }
 
 .pxa-page .pxa-status { display: flex; align-items: center; gap: 8px; font-weight: 700; margin-bottom: 10px; }
 .pxa-page .pxa-dot { width: 10px; height: 10px; flex: none; border: 2px solid var(--pxa-ink); background: var(--pxa-muted); }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { setLocale } from '@/lib/i18n'
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
 import { createAskHighlight, MAX_MESSAGE_CHARS, type AskHighlight } from '@/entrypoints/annotator.content/ui/ask-highlight'
 import { createController as create, type ControllerDeps } from '@/entrypoints/annotator.content/controller'
@@ -250,5 +251,17 @@ describe('ask-highlight', () => {
     // O print esconde o host inteiro (captureWithoutUi → setHidden): o Destaque vai junto.
     ui.setHidden(true)
     expect(ui.host.style.visibility).toBe('hidden')
+  })
+})
+
+describe('IDIO-04 Destaque em inglês', () => {
+  afterEach(() => setLocale('pt'))
+  test('IDIO-04 balão, botões e aria-label em inglês', () => {
+    setLocale('en')
+    layout(new DOMRect(100, 200, 300, 40))
+    void setup().ask({ selector: '#alvo', message: 'is this the button?' })
+    expect(balloon()!.querySelector('.pxa-ask-head')!.textContent).toBe('Claude asks')
+    expect([...balloon()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(["That's it", 'Not this one'])
+    expect(balloon()!.getAttribute('aria-label')).toBe('Claude highlight')
   })
 })

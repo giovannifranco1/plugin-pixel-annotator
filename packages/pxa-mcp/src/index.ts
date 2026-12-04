@@ -6,6 +6,11 @@ import { inboxFromEnv, postToInbox } from './inbox'
 import { createPairing, createTokenStore } from './pairing'
 import { createRegistry } from './registry'
 import { createPxaServer } from './server'
+import { setLocale } from '../../../lib/i18n'
+
+// IDIO-08: o servidor não sabe o idioma da extensão. Os textos ao Claude (instruções, pedido, get_annotation)
+// ficam em português, como antes da 1.6.0; o Claude entende os dois.
+setLocale('pt')
 
 // stdout is the MCP stdio channel: every log goes to stderr.
 const log = (m: string) => process.stderr.write(`[pxa-mcp] ${m}\n`)

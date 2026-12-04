@@ -1,215 +1,221 @@
 <p align="center">
-  <img src="media/icon.png" alt="Ícone do PixelAnnotator: alfinete rosa em pixel art" width="96">
+  <img src="media/icon.png" alt="PixelAnnotator icon: a pink pixel-art pin" width="96">
 </p>
 
 <h1 align="center">PixelAnnotator (PxA)</h1>
 
+<p align="center"><b>English</b> · <a href="README.pt-BR.md">Português</a></p>
+
 <p align="center">
-  Aponte, anote e mande pro Claude Code: feedback visual em lote, com tela, componente e print de cada ajuste
+  Point, annotate and send it to Claude Code: batch visual feedback with the screen, component and screenshot of every fix
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Chrome-%E2%89%A5_116-4285F4?logo=googlechrome&logoColor=fff" alt="Chrome 116 ou mais novo">
-  <img src="https://img.shields.io/badge/Firefox-%E2%89%A5_128-FF7139?logo=firefoxbrowser&logoColor=fff" alt="Firefox 128 ou mais novo">
+  <img src="https://img.shields.io/badge/Chrome-%E2%89%A5_116-4285F4?logo=googlechrome&logoColor=fff" alt="Chrome 116 or newer">
+  <img src="https://img.shields.io/badge/Firefox-%E2%89%A5_128-FF7139?logo=firefoxbrowser&logoColor=fff" alt="Firefox 128 or newer">
   <img src="https://img.shields.io/badge/Manifest-V3-1a1226" alt="Manifest V3">
-  <a href="https://github.com/giovannifranco1/plugin-pixel-annotator/releases/latest"><img src="https://img.shields.io/github/v/release/giovannifranco1/plugin-pixel-annotator?label=version" alt="Última versão"></a>
-  <img src="https://img.shields.io/badge/permissões-activeTab_%2B_scripting_%2B_storage_%2B_alarms-ff3e7f" alt="Permissões: activeTab, scripting, storage e alarms">
-  <a href="https://www.npmjs.com/package/pxa-mcp"><img src="https://img.shields.io/npm/v/pxa-mcp?label=pxa-mcp&color=cb3837&logo=npm" alt="pxa-mcp no npm"></a>
-  <img src="https://img.shields.io/badge/license-MIT-green" alt="Licença: MIT">
+  <a href="https://github.com/giovannifranco1/plugin-pixel-annotator/releases/latest"><img src="https://img.shields.io/github/v/release/giovannifranco1/plugin-pixel-annotator?label=version" alt="Latest version"></a>
+  <img src="https://img.shields.io/badge/permissions-activeTab_%2B_scripting_%2B_storage_%2B_alarms-ff3e7f" alt="Permissions: activeTab, scripting, storage and alarms">
+  <a href="https://www.npmjs.com/package/pxa-mcp"><img src="https://img.shields.io/npm/v/pxa-mcp?label=pxa-mcp&color=cb3837&logo=npm" alt="pxa-mcp on npm"></a>
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT">
 </p>
 
 <p align="center">
-  <img src="media/hero.png" alt="PxA no site pxa.com: quatro anotações feitas no desktop, no tablet e no mobile, com marcadores numerados nas cores de cada tela, o destaque de hover com tag e tamanho e o painel lateral listando cada anotação com o ícone e a largura da tela" width="900">
+  <img src="media/hero.png" alt="PxA on the pxa.com site: four annotations made on desktop, tablet and mobile, with numbered markers in each screen's color, the hover highlight with tag and size, and the side panel listing each annotation with the screen icon and width" width="900">
 </p>
 
-<p align="center"><sub>Anotações feitas em 1440px 🖥️, 820px 📟 e 390px 📱. Vistos no desktop, os marcadores do tablet e do mobile aparecem esmaecidos.</sub></p>
+<p align="center"><sub>Annotations made at 1440px 🖥️, 820px 📟 and 390px 📱. Seen on desktop, the tablet and mobile markers show faded.</sub></p>
 
 > [!NOTE]
-> Pedir ajuste visual pro Claude costuma virar "esse botão aqui, nessa tela, quebrando no celular". O PxA resolve isso na própria página: você clica nos elementos, escreve o que precisa mudar, e cada anotação já leva o **seletor**, o **componente React/Vue**, a **largura da tela em px** (📱 mobile, 📟 tablet, 🖥️ desktop) e um **print recortado**. No fim, você copia um markdown compacto (ou exporta um `.zip`) pro Claude Code ou, no **modo Claude MCP**, manda direto pra sessão dele com um clique e acompanha o trabalho na própria página.
+> Asking Claude for a visual fix usually turns into "this button here, on this screen, breaking on mobile". PxA fixes that on the page itself: you click the elements, write what needs to change, and each annotation already carries the **selector**, the **React/Vue component**, the **screen width in px** (📱 mobile, 📟 tablet, 🖥️ desktop) and a **cropped screenshot**. At the end you copy a compact markdown (or export a `.zip`) for Claude Code or, in **Claude MCP mode**, send it straight to its session with one click and follow the work on the page.
 
 ---
 
-## Instalação
+## Installation
 
-O PxA ainda não está nas lojas, mas instala em dois minutos, sem precisar de nada além do navegador.
+PxA isn't in the stores yet, but it installs in two minutes with nothing but the browser.
 
-| Navegador | Download |
+| Browser | Download |
 |---|---|
 | Chrome, Edge, Brave, Arc | [**pixel-annotator-chrome.zip**](https://github.com/giovannifranco1/plugin-pixel-annotator/releases/latest/download/pixel-annotator-chrome.zip) |
-| Firefox 128 ou mais novo | [**pixel-annotator-firefox.zip**](https://github.com/giovannifranco1/plugin-pixel-annotator/releases/latest/download/pixel-annotator-firefox.zip) |
+| Firefox 128 or newer | [**pixel-annotator-firefox.zip**](https://github.com/giovannifranco1/plugin-pixel-annotator/releases/latest/download/pixel-annotator-firefox.zip) |
 
-Os links baixam sempre a versão mais recente. As anteriores ficam na página de [Releases](https://github.com/giovannifranco1/plugin-pixel-annotator/releases).
+The links always download the latest version. Older ones are on the [Releases](https://github.com/giovannifranco1/plugin-pixel-annotator/releases) page.
 
-Se o link der erro 404, a release com os zips ainda não foi publicada. Enquanto isso, gere o build pelos passos de [Para desenvolvedores](#para-desenvolvedores).
+If a link returns 404, the release with the zips hasn't been published yet. Meanwhile, build it with the steps in [For developers](#for-developers).
 
-### Chrome, Edge, Brave e Arc
+### Chrome, Edge, Brave and Arc
 
-1. Baixe o `pixel-annotator-chrome.zip` e **descompacte** (duplo clique no arquivo).
-2. Mova a pasta `pixel-annotator-chrome` para um lugar fixo, como Documentos. O navegador lê a extensão dessa pasta: se ela for apagada, o PxA some.
-3. Abra a página de extensões digitando na barra de endereço:
-   - Chrome e Arc: `chrome://extensions`
+1. Download `pixel-annotator-chrome.zip` and **unzip** it (double-click the file).
+2. Move the `pixel-annotator-chrome` folder somewhere permanent, like Documents. The browser loads the extension from that folder: if it is deleted, PxA disappears.
+3. Open the extensions page by typing in the address bar:
+   - Chrome and Arc: `chrome://extensions`
    - Edge: `edge://extensions`
    - Brave: `brave://extensions`
-4. Ligue o **Modo do desenvolvedor** (no canto superior direito; no Edge, fica na barra lateral).
-5. Clique em **Carregar sem compactação** e escolha a pasta `pixel-annotator-chrome`.
-6. Clique no ícone de quebra-cabeça 🧩 da barra e fixe o PxA 📌.
+4. Turn on **Developer mode** (top right; in Edge it's in the sidebar).
+5. Click **Load unpacked** and pick the `pixel-annotator-chrome` folder.
+6. Click the puzzle icon 🧩 in the toolbar and pin PxA 📌.
 
 ### Firefox
 
-1. Baixe o `pixel-annotator-firefox.zip`. Não precisa descompactar.
-2. Digite `about:debugging#/runtime/this-firefox` na barra de endereço.
-3. Clique em **Carregar extensão temporária…** e escolha o `pixel-annotator-firefox.zip`.
-4. Clique no ícone de quebra-cabeça 🧩 da barra e fixe o PxA 📌.
+1. Download `pixel-annotator-firefox.zip`. No need to unzip it.
+2. Type `about:debugging#/runtime/this-firefox` in the address bar.
+3. Click **Load Temporary Add-on…** and pick `pixel-annotator-firefox.zip`.
+4. Click the puzzle icon 🧩 in the toolbar and pin PxA 📌.
 
 > [!IMPORTANT]
-> No Firefox, a extensão carregada assim some quando o navegador fecha. Para usar de novo, repita os passos 2 e 3.
+> In Firefox, an extension loaded this way goes away when the browser closes. To use it again, repeat steps 2 and 3.
 
-### Atualizar para uma versão nova
+### Updating to a new version
 
-- **Chrome e derivados:** baixe e descompacte o zip novo, substitua o conteúdo da pasta `pixel-annotator-chrome` e clique em ↻ no card do PxA em `chrome://extensions`.
-- **Firefox:** carregue o zip novo como no passo 3.
+- **Chrome and derivatives:** download and unzip the new zip, replace the contents of the `pixel-annotator-chrome` folder and click ↻ on the PxA card in `chrome://extensions`.
+- **Firefox:** load the new zip as in step 3.
 
-### Para desenvolvedores
+### For developers
 
-Para gerar o build a partir do código, é preciso ter Node 22 ou mais novo:
+To build from source you need Node 22 or newer:
 
 ```bash
 npm install
 npm run build          # Chrome → .output/chrome-mv3
 npm run build:firefox  # Firefox → .output/firefox-mv3
-npm run zip            # zip do Chrome → .output/
-npm run zip:firefox    # zip do Firefox → .output/
+npm run zip            # Chrome zip → .output/
+npm run zip:firefox    # Firefox zip → .output/
 ```
 
-Carregue `.output/chrome-mv3` ou `.output/firefox-mv3/manifest.json` como nos passos acima. Depois de mudar o código, rode o build de novo e recarregue a extensão.
+Load `.output/chrome-mv3` or `.output/firefox-mv3/manifest.json` as in the steps above. After changing the code, build again and reload the extension.
 
-As releases saem sozinhas: o workflow `.github/workflows/release.yml` roda a cada tag de versão (criada pelo `git flow release finish`), gera os dois zips e anexa na release do GitHub. Para uma tag que já existe, rode o workflow **Release** pela aba Actions informando a tag.
+Releases are automatic: the `.github/workflows/release.yml` workflow runs on every version tag (created by `git flow release finish`), builds both zips and attaches them to the GitHub release. For a tag that already exists, run the **Release** workflow from the Actions tab with the tag.
 
-## Como usar
+## How to use
 
-1. Abra a página que quer ajustar (o seu `localhost` ou qualquer site) e **clique no ícone do PxA**. O painel aparece e o modo anotação liga.
-2. Passe o mouse: o elemento sob o cursor fica destacado com a tag e o tamanho (`button 120×40`).
-3. **Clique no elemento**, escreva o que precisa mudar e aperte **Enter**. Shift+Enter quebra a linha e Esc cancela. O clique não dispara nada da página: nenhum link navega e nenhum botão é acionado.
+> [!TIP]
+> The interface is in **English** by default. To use it in Portuguese, open the Panel's ⋮ → **Settings** → **Profile** → **Language** and pick **Português**. It switches right away, in every tab, without losing annotations.
 
-   <img src="media/editor.png" alt="Editor de nota aberto sobre os botões Ver exemplo e Docs de um card, com o elemento destacado" width="800">
+1. Open the page you want to fix (your `localhost` or any site) and **click the PxA icon**. The panel shows up and annotation mode turns on.
+2. Hover: the element under the cursor is highlighted with its tag and size (`button 120×40`).
+3. **Click the element**, write what needs to change and press **Enter**. Shift+Enter adds a line break and Esc cancels. The click doesn't trigger anything on the page: no link navigates and no button fires.
 
-4. Repita em quantos elementos quiser, inclusive em outras larguras. Abra o modo responsivo do DevTools (`Cmd+Shift+M` / `Ctrl+Shift+M`) e cada anotação guarda a largura em que foi feita.
-5. Mande pro Claude Code. No modo **Copiar** (o padrão):
-   - **Copiar markdown:** o resumo compacto vai para a área de transferência. É só colar no Claude Code. O botão de prancheta em cada anotação copia só ela.
-   - **Exportar .zip** (menu de ações ⋮ no cabeçalho do painel): `feedback.md` completo com os prints em `shots/` e o `pxa.json`, que outro PxA consegue importar. Descompacte na pasta do projeto e peça *"resolve o feedback.md"*.
+   <img src="media/editor.png" alt="Note editor open over the See example and Docs buttons of a card, with the element highlighted" width="800">
 
-   No modo **Claude MCP** (seletor **Modo** no Painel), cada anotação vai direto pra sessão do Claude Code: veja [Modo Claude MCP](#modo-claude-mcp).
-6. Clique no ícone de novo para sair. As anotações continuam salvas no site (veja *Nada se perde no refresh* em Recursos).
+4. Repeat on as many elements as you want, including at other widths. Open DevTools' responsive mode (`Cmd+Shift+M` / `Ctrl+Shift+M`) and each annotation keeps the width it was made at.
+5. Send it to Claude Code. In **Copy** mode (the default):
+   - **Copy markdown:** the compact summary goes to your clipboard. Just paste it into Claude Code. The clipboard button on each annotation copies only that one.
+   - **Export .zip** (⋮ actions menu in the panel header): the full `feedback.md` with the screenshots in `shots/` and `pxa.json`, which another PxA can import. Unzip it in the project folder and ask *"resolve feedback.md"*.
 
-## Recursos
+   In **Claude MCP** mode (**Mode** selector in the Panel), each annotation goes straight to the Claude Code session: see [Claude MCP mode](#claude-mcp-mode).
+6. Click the icon again to exit. Annotations stay saved on the site (see *Nothing is lost on refresh* under Features).
 
-- **Marcadores numerados** sobre cada elemento anotado, na cor da tela em que você anotou: verde no mobile, amarelo no tablet e azul no desktop. Quando a largura atual é de outra categoria, o marcador fica esmaecido.
-- **Contexto capturado em cada anotação:**
-  - URL e rota
-  - seletor CSS único, que ignora classes geradas por CSS-in-JS e CSS modules
-  - largura e altura do viewport, breakpoint Tailwind (`base sm md lg xl 2xl`), DPR e orientação
-  - CSS relevante, só o que difere do padrão do navegador
-  - HTML do elemento
-  - print recortado com o elemento contornado
-- **Componente React e Vue:** nome do componente e cadeia de pais (`ClienteCard ← ClienteList ← Dashboard`). O arquivo de origem aparece quando o framework o expõe: Vue 2/3 e React até a versão 18 em dev.
-- **Painel estilo quest log:** clique num item para rolar até o elemento, e use o ⋮ de cada item para **Editar**, **Desenhar no print** ou **Excluir**. A numeração nunca é reaproveitada.
-- **Pensado para o mobile:** abaixo de 768px o painel se recolhe numa barra com o contador, para não cobrir a página. O ícone de exportar continua à mão.
+## Features
 
-  <img src="media/mobile.png" alt="Site pxa.com em 390px com dois marcadores verdes e o painel recolhido numa barra no rodapé" width="300">
+- **Numbered markers** on each annotated element, in the color of the screen you annotated on: green on mobile, yellow on tablet and blue on desktop. When the current width is in another category, the marker fades.
+- **Context captured with each annotation:**
+  - URL and route
+  - a unique CSS selector that ignores classes generated by CSS-in-JS and CSS modules
+  - viewport width and height, Tailwind breakpoint (`base sm md lg xl 2xl`), DPR and orientation
+  - relevant CSS, only what differs from the browser default
+  - the element's HTML
+  - a cropped screenshot with the element outlined
+- **React and Vue component:** component name and parent chain (`ClientCard ← ClientList ← Dashboard`). The source file shows up when the framework exposes it: Vue 2/3 and React up to 18 in dev.
+- **Quest-log panel:** click an item to scroll to the element, and use each item's ⋮ to **Edit**, **Draw on screenshot** or **Delete**. Numbers are never reused.
+- **Built for mobile:** below 768px the panel collapses into a bar with the counter, so it doesn't cover the page. The export icon stays at hand.
 
-- **Funciona em SPA:** ao trocar de rota sem reload, os marcadores mostram só as anotações da rota atual e o painel mantém todas.
-- **UI isolada:** tudo roda em Shadow DOM, acima de qualquer `z-index`. O CSS da página não afeta o PxA e o CSS do PxA não afeta a página.
-- **Diversão (tudo opcional, nada bloqueia o fluxo):**
-  - **Mascote:** um alfinete pixel no cabeçalho do painel que fica feliz quando você anota, leva susto em anotação mobile, faz festa ao exportar e dorme depois de 60s parado. Com *reduzir movimento* ligado no sistema, ele só troca de quadro.
-  - **Sons 8-bit:** desligados por padrão; ligue no alto-falante do painel. Gerados na hora com Web Audio, sem arquivos.
-  - **Temas:** Padrão (claro, rosa) e Noite (escuro), em Configurações. As cores dos marcadores (mobile/tablet/desktop) não mudam.
-  - **Segredo:** com o modo ligado, tente o Konami code. 🎮
-- **Nada se perde no refresh:** as anotações (com os prints) ficam salvas no próprio site. Recarregue, navegue ou feche o navegador: ao clicar no ícone de novo, tudo volta. Elas só saem com **Limpar tudo** ou excluindo uma a uma.
-- **Erros do console junto da nota:** ao clicar para anotar, o PxA pega os erros de console e as falhas de rede do último minuto (`console.error`, exceções, promises rejeitadas, `fetch`/XHR com status ≥ 400 ou sem resposta). O editor mostra a lista e você remove o que não tem a ver antes de salvar. No painel o item ganha o selo `⚠ N`.
-- **Desenho no print:** **Desenhar no print**, no ⋮ do item, abre o print num editor com pincel, seta, círculo e X, em rosa, amarelo ou ciano. Ctrl/Cmd+Z desfaz e Esc fecha sem salvar. O traço é pixelado, em blocos de 2px.
+  <img src="media/mobile.png" alt="The pxa.com site at 390px with two green markers and the panel collapsed into a bar at the bottom" width="300">
 
-## Modo Claude MCP
+- **Works in SPAs:** when the route changes without a reload, the markers show only the current route's annotations and the panel keeps all of them.
+- **Isolated UI:** everything runs in Shadow DOM, above any `z-index`. The page's CSS doesn't affect PxA and PxA's CSS doesn't affect the page.
+- **Fun (all optional, nothing blocks your flow):**
+  - **Mascot:** a pixel pin in the panel header that gets happy when you annotate, gets startled by mobile annotations, parties when you export and falls asleep after 60s idle. With *reduce motion* on in the system, it only switches frames.
+  - **8-bit sounds:** off by default; turn them on with the panel's speaker. Generated on the fly with Web Audio, no files.
+  - **Themes:** Default (light, pink) and Night (dark), in Settings. Marker colors (mobile/tablet/desktop) don't change.
+  - **Secret:** with the mode on, try the Konami code. 🎮
+- **English or Portuguese:** the interface, the copied markdown, `feedback.md`, the request sent to Claude and the Changelog follow the language picked in Settings → **Language** (English by default).
+- **Nothing is lost on refresh:** annotations (with screenshots) are saved on the site itself. Reload, navigate or close the browser: click the icon again and everything comes back. They only go away with **Clear all** or by deleting them one by one.
+- **Console errors with the note:** when you click to annotate, PxA grabs the console errors and network failures from the last minute (`console.error`, exceptions, rejected promises, `fetch`/XHR with status ≥ 400 or no response). The editor shows the list and you remove what's unrelated before saving. In the panel the item gets a `⚠ N` badge.
+- **Draw on the screenshot:** **Draw on screenshot**, in the item's ⋮, opens the screenshot in an editor with brush, arrow, circle and X, in pink, yellow or cyan. Ctrl/Cmd+Z undoes and Esc closes without saving. Strokes are pixelated, in 2px blocks.
 
-Em vez de copiar e colar, o PxA conversa direto com o Claude Code por um servidor MCP local, o [`pxa-mcp`](https://www.npmjs.com/package/pxa-mcp). Você anota, clica na seta e o Claude recebe o pedido com o print. Enquanto ele trabalha, a anotação mostra um loading. Quando ele termina, aparece o resumo do que fez e um check verde no elemento.
+## Claude MCP mode
+
+Instead of copy and paste, PxA talks to Claude Code directly through a local MCP server, [`pxa-mcp`](https://www.npmjs.com/package/pxa-mcp). You annotate, click the arrow and Claude gets the request with the screenshot. While it works, the annotation shows a loading indicator. When it's done, you see a summary of what it did and a green check on the element.
 
 <p align="center">
-  <img src="media/claude.png" alt="Painel no modo Claude MCP com três anotações: a #1 resolvida, riscada, com o resumo do Claude e um balão para pedir ajuste; a #2 com três pontos de loading enquanto o Claude trabalha; a #3 com o brilho de Gerar variantes e a seta de enviar. Na página, o número 1 está verde com um check sobre o botão Instalar grátis" width="900">
+  <img src="media/claude.png" alt="Panel in Claude MCP mode with three annotations: #1 resolved, struck through, with Claude's summary and a bubble to ask for a follow-up; #2 with three loading dots while Claude works; #3 with the Generate variants sparkle and the send arrow. On the page, number 1 is green with a check over the Install free button" width="900">
 </p>
 
-### Instalar e conectar
+### Install and connect
 
-Precisa do [Claude Code](https://docs.claude.com/claude-code) e do Node 20 ou mais novo. É uma vez só, e vale para todos os projetos.
+You need [Claude Code](https://docs.claude.com/claude-code) and Node 20 or newer. It's a one-time setup and works for every project.
 
-1. Cadastre o servidor no Claude Code. O `npx` baixa o pacote do npm na hora, nada é instalado no seu projeto:
+1. Register the server in Claude Code. `npx` fetches the package from npm on the fly, nothing is installed in your project:
 
    ```bash
    claude mcp add pxa --scope user -- npx -y pxa-mcp
    ```
 
-2. Abra o Claude Code (em qualquer projeto) e digite `/pxa:connect`. Ele mostra um código como `PXA-4F9K`.
-3. No PxA, abra o ⋮ do Painel → **Configurações** → **Conexão MCP**, cole o código e clique em **Parear**. O pareamento fica salvo para as próximas sessões.
+2. Open Claude Code (in any project) and type `/pxa:connect`. It shows a code like `PXA-4F9K`.
+3. In PxA, open the Panel's ⋮ → **Settings** → **MCP connection**, paste the code and click **Pair**. The pairing is saved for future sessions.
 
-Pronto: no Painel, troque o **Modo** para **Claude MCP**. O mascote do Claude no cabeçalho mostra a conexão: ponto verde conectado, amarelo conectando, vermelho sem conexão.
+Done: in the Panel, switch **Mode** to **Claude MCP**. The Claude mascot in the header shows the connection: green dot connected, yellow connecting, red no connection.
 
 > [!TIP]
-> Se a seta de enviar não fizer nada chegar na sessão, use **Copiar pedido** no aviso do envio e cole no Claude Code. Portas, variáveis de ambiente, segurança e o modo canal estão em [`packages/pxa-mcp/README.md`](packages/pxa-mcp/README.md).
+> If the send arrow doesn't get anything to the session, use **Copy request** in the send notice and paste it into Claude Code. Ports, environment variables, security and channel mode are in [`packages/pxa-mcp/README.md`](packages/pxa-mcp/README.md).
 
-### Como usar
+### How to use
 
-1. Anote os elementos como sempre.
-2. Clique na **seta** da anotação para mandar só ela, ou em **Enviar pro Claude** no rodapé para mandar todas as abertas. A seta vira três pontos enquanto o Claude trabalha, e isso continua mesmo quando o dev server recarrega a página depois que ele edita o código.
-3. Quando o Claude resolve, a anotação fica riscada com o resumo dele e o número na página fica verde com um check.
-4. Não gostou? Clique no **balão** ao lado e escreva o ajuste. Ele fica salvo com a seta de volta: mande quando quiser. O que já foi pro Claude não se edita mais, só ganha outra nota por cima.
+1. Annotate the elements as usual.
+2. Click the annotation's **arrow** to send just that one, or **Send to Claude** in the footer to send all open ones. The arrow turns into three dots while Claude works, and that keeps going even when the dev server reloads the page after it edits the code.
+3. When Claude resolves it, the annotation is struck through with its summary and the number on the page turns green with a check.
+4. Not happy? Click the **bubble** next to it and write the follow-up. It's saved with the arrow back: send it whenever you want. What already went to Claude can't be edited anymore, it only gets another note on top.
 
-**Variantes.** Ligue o brilho no canto do campo de nota (ou **Gerar variantes** no ⋮ da anotação) e o Claude propõe de 2 a 4 versões antes de mexer no código. Elas aparecem ao vivo na página: alterne com as teclas `1`–`4` (`0` volta ao original) e clique em **Escolher**, **Regerar** (pede outras) ou **Cancelar**. A recomendada é sempre a **A**. Quantas gerar fica em Configurações → **Variantes padrão**.
-
-<p align="center">
-  <img src="media/variants.png" alt="Seletor de variantes aberto ao lado do rodapé de um card, com três opções: A Exemplo em destaque (recomendada, aplicada ao vivo, deixando o botão Ver exemplo roxo), B Contorno roxo e C Docs como link, e os botões Original, Regerar, Cancelar e Escolher" width="900">
-</p>
-
-**Prévia de CSS.** O Claude pode aplicar CSS ao vivo na página para você aprovar antes de ele ir para o código: **OK** mantém, **Cancelar** tira e **Ajustar…** devolve um pedido em texto. A Prévia é só visual. Ela fica com o selo **Prévia** no Painel até o Claude resolver a anotação ou a página recarregar. Funciona em páginas com CSP, e dá para desligar em Configurações → **Pré-visualizar CSS**.
+**Variants.** Turn on the sparkle in the corner of the note field (or **Generate variants** in the annotation's ⋮) and Claude proposes 2 to 4 versions before touching the code. They show up live on the page: switch with keys `1`–`4` (`0` goes back to the original) and click **Choose**, **Regenerate** (asks for others) or **Cancel**. The recommended one is always **A**. How many to generate is in Settings → **Default variants**.
 
 <p align="center">
-  <img src="media/preview.png" alt="Janela Prévia do Claude ao lado do botão Instalar grátis, já num rosa mais escuro com sombra, com a mensagem Rosa mais escuro, com uma sombra sólida embaixo. Fica assim? e os botões Cancelar, Ajustar e OK" width="900">
+  <img src="media/variants.png" alt="Variant picker open next to a card footer with three options: A Highlighted example (recommended, applied live, turning the See example button purple), B Purple outline and C Docs as a link, and the Original, Regenerate, Cancel and Choose buttons" width="900">
 </p>
 
-**Projeto sem recarga automática?** O servidor avisa o Claude para rodar o build do seu projeto depois de editar e antes de marcar como resolvida, para a mudança chegar na página.
+**CSS preview.** Claude can apply CSS live on the page for you to approve before it goes into the code: **OK** keeps it, **Cancel** removes it and **Adjust…** sends back a request in text. The preview is visual only. It keeps the **Preview** badge in the Panel until Claude resolves the annotation or the page reloads. It works on pages with CSP, and you can turn it off in Settings → **Preview CSS**.
 
-## Em equipe
+<p align="center">
+  <img src="media/preview.png" alt="Claude preview window next to the Install free button, already in a darker pink with a shadow, with the message Darker pink, with a solid shadow underneath. Look good? and the Cancel, Adjust and OK buttons" width="900">
+</p>
 
-- **Apresentar:** o item do menu de ações (⋮) passa pelas anotações uma a uma, como slides, numa call de revisão. A página escurece em volta do elemento e um cartão mostra a nota. Use → ou Espaço para avançar, ← para voltar, Home/End para ir à primeira/última e Esc para sair. Anotações de outra rota aparecem com o print e a rota; se a largura da tela for de outra categoria, o cartão avisa (*anotada em 📱 390px, você está em 🖥️ 1440px*).
-- **Importar .zip** (menu de ações ⋮): abra o `.zip` que um colega exportou e os marcadores dele aparecem na sua página. As anotações importadas ganham números novos e guardam o original (`#3 de staging.app.com`). Se o `.zip` veio de outro site, o PxA avisa e importa mesmo assim. Importar o mesmo arquivo de novo não duplica nada. Elemento que o seletor não acha fica marcado como *elemento não encontrado* no painel, sem marcador. Só exports feitos a partir desta versão (com `pxa.json`) podem ser importados.
+**Project without hot reload?** The server tells Claude to run your project's build after editing and before marking it resolved, so the change reaches the page.
 
-## O que o Claude Code recebe
+## Teamwork
 
-**Copiar markdown:** 2 linhas por ajuste.
+- **Present:** this item in the actions menu (⋮) walks through the annotations one by one, like slides, in a review call. The page darkens around the element and a card shows the note. Use → or Space to go forward, ← to go back, Home/End for the first/last and Esc to exit. Annotations from another route show up with their screenshot and route; if the screen width is in another category, the card says so (*annotated at 📱 390px, you are at 🖥️ 1440px*).
+- **Import .zip** (actions menu ⋮): open the `.zip` a teammate exported and their markers show up on your page. Imported annotations get new numbers and keep the original (`#3 from staging.app.com`). If the `.zip` came from another site, PxA warns and imports anyway. Importing the same file again doesn't duplicate anything. An element the selector can't find is marked *element not found* in the panel, without a marker. Only exports made with `pxa.json` (1.1.0 and later) can be imported.
+
+## What Claude Code receives
+
+**Copy markdown:** 2 lines per fix. With the interface in Portuguese, headings and labels come out in Portuguese and dates as `dd/mm/yyyy`.
 
 ```markdown
-# PxA · localhost:3000 · 2 ajustes visuais
+# PxA · localhost:3000 · 2 visual fixes
 
-- **#1** botões saindo pra fora do card
-  📱 390px `base` · `/dashboard?tab=2` · `ClienteCard` `src/components/ClienteCard.tsx:42` · `[data-testid="cliente-card"] > div.card-footer`
-- **#2** padding maior em cima
+- **#1** buttons overflowing the card
+  📱 390px `base` · `/dashboard?tab=2` · `ClientCard` `src/components/ClientCard.tsx:42` · `[data-testid="client-card"] > div.card-footer`
+- **#2** more padding on top
   🖥️ 1440px `xl` · `/dashboard` · `h1.page-title`
 ```
 
-**Exportar .zip:** `pxa-feedback-AAAA-MM-DD-HHmm.zip`, com um `feedback.md` completo, os prints em `shots/01.png`, `shots/02.png`, … e o `pxa.json` (os mesmos dados para máquina, com versão de esquema, usado pelo Importar). Anotação com desenho leva o print desenhado em `shots/NN.png` e o original em `shots/NN-original.png`.
+**Export .zip:** `pxa-feedback-YYYY-MM-DD-HHmm.zip`, with a full `feedback.md`, the screenshots in `shots/01.png`, `shots/02.png`, … and `pxa.json` (the same data for machines, with a schema version, used by Import). An annotation with a drawing carries the drawn screenshot in `shots/NN.png` and the original in `shots/NN-original.png`.
 
 ````markdown
 ## #1 · 📱 mobile · 390px (`base`) · `/dashboard?tab=2`
 
-- **Componente:** `ClienteCard` ← `ClientesList` ← `DashboardPage` (React)
-- **Seletor:** `[data-testid="cliente-card"] > div.card-footer`
-- **Viewport:** 390×844 · DPR 3 · retrato
-- **Print:** ![#1](shots/01.png)
+- **Component:** `ClientCard` ← `ClientList` ← `DashboardPage` (React)
+- **Selector:** `[data-testid="client-card"] > div.card-footer`
+- **Viewport:** 390×844 · DPR 3 · portrait
+- **Screenshot:** ![#1](shots/01.png)
 
-**Nota:**
+**Note:**
 
 ```text
-botões saindo pra fora do card
+buttons overflowing the card
 ```
 
-**CSS relevante:**
+**Relevant CSS:**
 
 ```css
 display: flex;
@@ -219,57 +225,60 @@ padding: 8px;
 ```
 ````
 
-Com erros anexados, a anotação ganha uma seção **Erros no console** e o markdown compacto ganha `⚠ N erros` na linha de metadados:
+With errors attached, the annotation gets a **Console errors** section and the compact markdown gets `⚠ N errors` on the metadata line:
 
 ````markdown
-**Erros no console:**
+**Console errors:**
 
 ```text
-14:30:05 console.error: TypeError: cliente is undefined ×3
-14:30:08 rede: GET http://localhost:3000/api/clientes → 404
+14:30:05 console.error: TypeError: client is undefined ×3
+14:30:08 network: GET http://localhost:3000/api/clients → 404
 ```
 ````
 
-## Permissões e privacidade
+## Permissions and privacy
 
-- Pede só **`activeTab`**, **`scripting`**, **`storage`** e **`alarms`**. O PxA não lê nenhum site até você clicar no ícone naquela aba. O `storage` guarda suas preferências (tema, som, modo) e o pareamento com o Claude Code, no próprio navegador. O `alarms` acorda o background a cada 30 s para a conexão com o Claude Code não cair quando você sai da aba. Nenhuma das duas gera aviso na instalação.
-- Nada sai do seu computador. Não há conta nem telemetria. O `.zip` é baixado direto e o markdown vai só para a sua área de transferência. No modo Claude MCP, as anotações vão só para o `pxa-mcp` rodando na sua máquina (`127.0.0.1`), com um token de pareamento.
-- As anotações ficam salvas no **IndexedDB do próprio site** (banco `pxa-annotator`), no seu navegador. Por ser da origem do site, o JavaScript dele consegue ler esse banco: evite anotar dado sensível em site de terceiros. Se o navegador bloquear o IndexedDB, o PxA volta a guardar só na memória da aba e avisa antes de sair.
-- Em páginas onde extensões não podem rodar (`chrome://`, lojas de extensão, visualizador de PDF), o ícone mostra um **!**.
-- **Erros do console:** o registro começa quando você clica no ícone, não antes. Guarda no máximo 50 erros e, da rede, só método, URL e status, **nunca** corpo nem headers. A URL perde a query string e o fragmento, mas tokens que estejam **no caminho** da URL continuam lá: revise a lista no editor antes de salvar. Se a página bloquear o script (CSP, página especial), a anotação sai sem erros.
-- **Importar** lê o `.zip` no próprio navegador, com limite de 50 MB no arquivo e 100 MB descompactados.
+- It only asks for **`activeTab`**, **`scripting`**, **`storage`** and **`alarms`**. PxA reads no site until you click the icon on that tab. `storage` keeps your preferences (theme, sound, mode, language) and the pairing with Claude Code, in the browser itself. `alarms` wakes the background every 30 s so the connection to Claude Code doesn't drop when you leave the tab. Neither shows a warning at install time.
+- Nothing leaves your computer. There's no account and no telemetry. The `.zip` downloads directly and the markdown only goes to your clipboard. In Claude MCP mode, annotations only go to `pxa-mcp` running on your machine (`127.0.0.1`), with a pairing token.
+- Annotations are saved in the **site's own IndexedDB** (database `pxa-annotator`), in your browser. Since it belongs to the site's origin, the site's JavaScript can read that database: avoid annotating sensitive data on third-party sites. If the browser blocks IndexedDB, PxA goes back to keeping them only in the tab's memory and warns before you leave.
+- On pages where extensions can't run (`chrome://`, extension stores, the PDF viewer), the icon shows a **!**.
+- **Console errors:** logging starts when you click the icon, not before. It keeps at most 50 errors and, from the network, only method, URL and status, **never** body or headers. The URL loses the query string and fragment, but tokens that are **in the URL path** stay: review the list in the editor before saving. If the page blocks the script (CSP, special page), the annotation goes out without errors.
+- **Import** reads the `.zip` in the browser itself, limited to 50 MB per file and 100 MB unzipped.
 
-## Como funciona
+## How it works
 
-São três partes, todas injetadas sob demanda quando você clica no ícone:
+There are three parts, all injected on demand when you click the icon:
 
-- **Background:** liga e desliga o modo e tira o print da aba (`tabs.captureVisibleTab`). As capturas entram numa fila, por causa do limite do navegador.
-- **Annotator** (content script, isolated world): a UI em Shadow DOM, o estado das anotações, a captura de contexto, o recorte do print e o export (com [fflate](https://github.com/101arrowz/fflate)).
-- **Probe** (main world): lê os internals do React (`__reactFiber$…`) e do Vue (`__vueParentComponent`, `__vue__`) que o content script não enxerga, e responde por `CustomEvent`. Se não houver framework ou a leitura falhar em 300ms, a anotação sai sem componente. Ele também envolve `console.error`, `fetch` e `XMLHttpRequest` (sempre chamando o que já estava lá, como Sentry) para o registro de erros.
+- **Background:** turns the mode on and off and takes the tab screenshot (`tabs.captureVisibleTab`). Captures go through a queue because of the browser's rate limit.
+- **Annotator** (content script, isolated world): the Shadow DOM UI, the annotation state, context capture, screenshot cropping and export (with [fflate](https://github.com/101arrowz/fflate)).
+- **Probe** (main world): reads React (`__reactFiber$…`) and Vue (`__vueParentComponent`, `__vue__`) internals the content script can't see, and answers through `CustomEvent`. If there's no framework or the read fails within 300ms, the annotation goes out without a component. It also wraps `console.error`, `fetch` and `XMLHttpRequest` (always calling whatever was already there, like Sentry) for the error log.
 
-Feito com [WXT](https://wxt.dev) e TypeScript, sem framework de UI.
+Built with [WXT](https://wxt.dev) and TypeScript, no UI framework.
 
-## Desenvolvimento
+## Development
 
 ```bash
-npm run dev              # Chrome com recarga automática
-npm run dev:firefox      # Firefox com recarga automática
-npm test                 # testes unitários (Vitest)
-npm run test:e2e         # E2E no Chromium com a extensão carregada (Playwright)
-npm run compile          # checagem de tipos
-npm run check:manifest   # confere que os builds pedem só activeTab + scripting + storage + alarms
-npm run screenshots      # regenera os prints deste README (media/)
-npm run icons            # regenera os ícones pixel art
+npm run dev              # Chrome with live reload
+npm run dev:firefox      # Firefox with live reload
+npm test                 # unit tests (Vitest)
+npm run test:e2e         # E2E in Chromium with the extension loaded (Playwright)
+npm run compile          # type check
+npm run check:manifest   # checks the builds only ask for activeTab + scripting + storage + alarms
+npm run screenshots      # regenerates the README screenshots (media/)
+npm run icons            # regenerates the pixel-art icons
 ```
 
-A lógica pura fica em `lib/`, com testes em `tests/unit/`. A extensão fica em `entrypoints/` e os testes E2E e as páginas de teste em `tests/e2e/`. As specs que guiaram o projeto (spec, design, tasks e decisões) estão em `.specs/`.
+Pure logic lives in `lib/`, with tests in `tests/unit/`. The extension lives in `entrypoints/`, and the E2E tests and test pages in `tests/e2e/`. The specs that guided the project (spec, design, tasks and decisions) are in `.specs/`, in Portuguese.
+
+All visible text goes through `defineMessages(en, pt)` (`lib/i18n.ts`): each module declares both languages and reads the text when it builds the UI. Unit and E2E tests run in Portuguese (`tests/unit/setup.ts` and the E2E harness), with `tests/e2e/idioma.spec.ts` covering the English default and live switching.
 
 ## Roadmap
 
-- **M1 — Modo Anotação** ✅ (este README)
-- **Equipe e Claude** ✅: apresentação, desenho no print, importar sessão e erros do console
-- **M2 — Ponte com o Claude Code** ✅: modo Claude MCP com o [`pxa-mcp`](https://www.npmjs.com/package/pxa-mcp), Prévia de CSS e variantes
+- **M1 — Annotation mode** ✅
+- **Team and Claude** ✅: presentation, drawing on the screenshot, session import and console errors
+- **M2 — Bridge to Claude Code** ✅: Claude MCP mode with [`pxa-mcp`](https://www.npmjs.com/package/pxa-mcp), CSS preview and variants
+- **Language** ✅: interface and export in English (default) or Portuguese
 
-## Licença
+## License
 
 [MIT](LICENSE)

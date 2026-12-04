@@ -3,6 +3,7 @@ import { el } from './dom'
 import { createBoxes, type BoxSpec } from './boxes'
 import type { AnnotationStore } from '@/lib/store'
 import { clamp } from '@/lib/format'
+import { defineMessages } from '@/lib/i18n'
 
 /** SCAN-02: sem sinal novo do Claude por tanto tempo, o scanner some sozinho. */
 export const SCAN_TIMEOUT_MS = 10 * 60_000
@@ -32,9 +33,22 @@ export interface ScanState {
 }
 
 /** VARV-01: com mais de uma variante pedida, o selo diz quantas. */
-const workingLabel = (n: number) => (n > 1 ? `Claude gerando ${n} variantes…` : 'Claude trabalhando…')
-const QUEUED_LABEL = 'Variantes na fila'
-const waitingLabel = (message?: string) => (message ? `Claude perguntou: ${message}` : 'Claude aguardando você')
+const m = defineMessages(
+  {
+    working: (n: number) => (n > 1 ? `Claude generating ${n} variants…` : 'Claude working…'),
+    queued: 'Variants queued',
+    waiting: (message?: string) => (message ? `Claude asked: ${message}` : 'Claude is waiting for you'),
+    hide: (n: number) => `Hide the scanner for annotation ${n}`,
+  },
+  {
+    working: (n) => (n > 1 ? `Claude gerando ${n} variantes…` : 'Claude trabalhando…'),
+    queued: 'Variantes na fila',
+    waiting: (message) => (message ? `Claude perguntou: ${message}` : 'Claude aguardando você'),
+    hide: (n) => `Esconder o scanner da anotação ${n}`,
+  },
+)
+const workingLabel = (n: number) => m('working')(n)
+const waitingLabel = (message?: string) => m('waiting')(message)
 
 /**
  * Scanner "Claude trabalhando" (SCAN-01..03): moldura pixel tracejada sobre o elemento, linha rosa
@@ -77,7 +91,7 @@ export function createScanner(ui: UiHost, store: AnnotationStore, opts: { reques
       return current
     }
     const close = el('button', { type: 'button', className: 'pxa-icon', textContent: '×', onclick: () => stop(id) })
-    close.setAttribute('aria-label', `Esconder o scanner da anotação ${a.number}`)
+    close.setAttribute('aria-label', m('hide')(a.number))
     const label = el('span')
     const badge = el('div', { className: 'pxa-scan-badge' }, label, close)
     badge.setAttribute('role', 'status')
@@ -115,7 +129,7 @@ export function createScanner(ui: UiHost, store: AnnotationStore, opts: { reques
 
   /** FILA-01: rodada de variantes pronta esperando a vez no Seletor (moldura parada, cor de espera). */
   function queue(id: string) {
-    if (set(id, true, QUEUED_LABEL)) changed()
+    if (set(id, true, m('queued'))) changed()
   }
 
   /** O elemento da anotação na rota atual: a ref que os marcadores reencontram (`rememberRef`). */

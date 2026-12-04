@@ -1,6 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate'
 import type { Annotation } from './types'
 import { MANIFEST_FILE, parseManifest } from './manifest'
+import { defineMessages } from './i18n'
 
 /** Limites contra .zip grande ou malicioso (zip bomb). */
 export const IMPORT_LIMITS = {
@@ -11,16 +12,28 @@ export const IMPORT_LIMITS = {
 
 export type ImportResult = { ok: true; origin: string; annotations: Annotation[] } | { ok: false; error: string }
 
-const TOO_BIG = '.zip grande demais para importar.'
-const UNREADABLE = 'Não consegui ler este .zip.'
+const m = defineMessages(
+  {
+    tooBig: '.zip too large to import.',
+    unreadable: "Couldn't read this .zip.",
+    noManifest: 'This .zip has no pxa.json. Only exports made from this version of PxA on can be imported.',
+  },
+  {
+    tooBig: '.zip grande demais para importar.',
+    unreadable: 'Não consegui ler este .zip.',
+    noManifest: 'Este .zip não tem pxa.json. Só exports feitos a partir desta versão do PxA podem ser importados.',
+  },
+)
+const tooBig = (): ImportResult => ({ ok: false, error: m('tooBig') })
 const WANTED = /^(pxa\.json|shots\/[\w-]+\.png)$/
 
 class TooBig extends Error {}
 
 /** A mensagem do toast é genérica; a causa real vai para o console da aba para diagnóstico. */
 function unreadable(cause: unknown): ImportResult {
-  console.warn(`[PxA] ${UNREADABLE}`, cause)
-  return { ok: false, error: UNREADABLE }
+  const error = m('unreadable')
+  console.warn(`[PxA] ${error}`, cause)
+  return { ok: false, error }
 }
 
 /**
@@ -28,7 +41,7 @@ function unreadable(cause: unknown): ImportResult {
  * com os prints de `shots/`. Só `pxa.json` e `shots/*.png` são descompactados.
  */
 export function readImportZip(bytes: Uint8Array, limits = IMPORT_LIMITS): ImportResult {
-  if (bytes.byteLength > limits.maxInputBytes) return { ok: false, error: TOO_BIG }
+  if (bytes.byteLength > limits.maxInputBytes) return tooBig()
   let files: Record<string, Uint8Array>
   try {
     let count = 0
@@ -42,11 +55,11 @@ export function readImportZip(bytes: Uint8Array, limits = IMPORT_LIMITS): Import
       },
     })
   } catch (e) {
-    return e instanceof TooBig ? { ok: false, error: TOO_BIG } : unreadable(e)
+    return e instanceof TooBig ? tooBig() : unreadable(e)
   }
 
   const json = files[MANIFEST_FILE]
-  if (!json) return { ok: false, error: 'Este .zip não tem pxa.json. Só exports feitos a partir desta versão do PxA podem ser importados.' }
+  if (!json) return { ok: false, error: m('noManifest') }
   const parsed = parseManifest(strFromU8(json))
   if (!parsed.ok) return parsed
 
@@ -78,7 +91,7 @@ export function ownBytes(source: Uint8Array): Uint8Array {
 
 /** Lê o arquivo escolhido no Painel; o tamanho é checado antes de carregar tudo na memória. */
 export async function readImportFile(file: Blob, limits = IMPORT_LIMITS): Promise<ImportResult> {
-  if (file.size > limits.maxInputBytes) return { ok: false, error: TOO_BIG }
+  if (file.size > limits.maxInputBytes) return tooBig()
   try {
     return readImportZip(ownBytes(new Uint8Array(await file.arrayBuffer())), limits)
   } catch (e) {

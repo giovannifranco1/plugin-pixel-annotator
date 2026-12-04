@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { fakeBrowser } from 'wxt/testing/fake-browser'
-import { createOptionsUi, PAIR_ERRORS } from '@/entrypoints/options/options-ui'
+import { createOptionsUi, pairErrors } from '@/entrypoints/options/options-ui'
 import { SETTINGS_CSS } from '@/entrypoints/annotator.content/ui/settings-styles'
 import type { BridgeStatus, PxaMessage } from '@/lib/messages'
 import { defaultProfile, PROFILE_KEY, type Profile } from '@/lib/profile'
 import { createProfileStorage } from '@/lib/profile-storage'
+import { setLocale } from '@/lib/i18n'
 
 type Reply = (msg: PxaMessage) => unknown
 
@@ -82,8 +83,8 @@ describe('options-ui', () => {
     byText('button', 'Parear').click()
     await flush()
     expect(send).toHaveBeenCalledWith({ type: 'pxa:bridge-pair', code: 'PXA-AB12' })
-    expect(root.textContent).toContain(PAIR_ERRORS.expired)
-    expect(PAIR_ERRORS.expired).toBe('Código expirado. Peça um novo ao Claude.')
+    expect(root.textContent).toContain(pairErrors().expired)
+    expect(pairErrors().expired).toBe('Código expirado. Peça um novo ao Claude.')
     expect(statusText()).toContain('Não pareado')
 
     result = { ok: false, reason: 'no-server' }
@@ -170,7 +171,7 @@ describe('options-ui', () => {
   test('CONF-01 manifest tem options_ui com open_in_tab', () => {
     const html = readFileSync('entrypoints/options/index.html', 'utf8')
     expect(html).toContain('<meta name="manifest.open_in_tab" content="true" />')
-    expect(html).toContain('<title>Configurações do PxA</title>')
+    expect(html).toContain('<title>PxA Settings</title>') // IDIO-01: o título nasce em inglês; o main.ts troca pelo idioma do Perfil
     expect(readFileSync('scripts/check-manifest.mjs', 'utf8')).toContain('options_ui')
   })
 
@@ -358,3 +359,37 @@ describe('options-ui', () => {
   })
 })
 
+describe('options-ui em inglês', () => {
+  beforeEach(() => setLocale('en'))
+  afterEach(() => setLocale('pt'))
+
+  test('IDIO-04 seções, status, rótulos e erros de pareamento em inglês', async () => {
+    let result: unknown = { ok: false, reason: 'expired' }
+    await mount({ state: 'unpaired' }, (msg) => (msg.type === 'pxa:bridge-pair' ? result : undefined))
+    const headings = [...root.querySelectorAll('section > h2')].map((h) => h.textContent)
+    expect(headings).toEqual(['MCP connection', 'Claude can…', 'Allowed sites', 'Capture', 'Profile'])
+    expect(statusText()).toContain('Not paired')
+    expect(root.textContent).toContain('Open Claude Code and type: /pxa:connect')
+    expect(root.querySelector('h1')!.textContent).toBe('PxA Settings')
+    expect(labeled('Port').value).toBe('7357')
+    expect(labeled('Language').value).toBe('en')
+    expect(root.querySelector('.pxa-help')!.getAttribute('aria-label')).toBe('Help: how to connect to Claude Code')
+    expect(root.textContent).not.toMatch(/Conexão|Porta|Parear/)
+
+    labeled('Code').value = 'PXA-AB12'
+    byText('button', 'Pair').click()
+    await flush()
+    expect(pairErrors().expired).toBe('Code expired. Ask Claude for a new one.')
+    expect(root.textContent).toContain('Code expired. Ask Claude for a new one.')
+    result = { ok: false, reason: 'no-server' }
+    byText('button', 'Pair').click()
+    await flush()
+    expect(root.textContent).toContain('No PxA server answered on port 7357. Is Claude Code open with pxa-mcp?')
+  })
+
+  test('IDIO-04 contagem de reconexão em inglês', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    await mount({ state: 'disconnected', retryInMs: 4000, reason: 'server-gone' })
+    expect(statusText()).toContain('Disconnected · reconnecting in 4s')
+  })
+})
