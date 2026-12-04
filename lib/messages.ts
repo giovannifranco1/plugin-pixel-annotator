@@ -1,5 +1,6 @@
 import type { BridgeStatus, PairResult, ProbeResult } from './bridge-client'
 import type { ReqOp, TabState } from './bridge-protocol'
+import { defineMessages } from './i18n'
 
 /** Estado de uma Aba ligada como o content manda; o background completa com `sender.tab.id`. */
 export type BridgeTabInfo = Omit<TabState, 't' | 'tabId'>
@@ -63,7 +64,9 @@ export type PortRes = { t: 'res'; id: string; res: BridgeReqResponse }
 export const ANNOTATOR_FILE = '/content-scripts/annotator.js'
 export const PROBE_FILE = '/component-probe.js'
 export const DEFAULT_TITLE = 'PixelAnnotator'
-export const BLOCKED_TITLE = 'PxA não pode anotar esta página'
+const m = defineMessages({ blocked: "PxA can't annotate this page" }, { blocked: 'PxA não pode anotar esta página' })
+/** Título do ícone quando a página não aceita o PxA; lido na hora, no idioma atual (IDIO-04). */
+export const blockedTitle = (): string => m('blocked')
 
 // Ponte isolated ↔ main world (probe de componente). Os dois lados importam daqui.
 export const PROBE_REQUEST = 'pxa:probe-request'

@@ -1,3 +1,4 @@
+import { formatDay } from './i18n'
 /** Uma versão do `CHANGELOG.md`: `## 1.2.0 — 2026-11-16` seguido de itens `- texto`. */
 export interface ChangelogEntry {
   version: string
@@ -57,8 +58,11 @@ export function inlineParts(text: string): InlinePart[] {
   return parts
 }
 
-/** `2026-11-16` → `16/11/2026`. */
-export const formatDate = (iso: string) => iso.split('-').reverse().join('/')
+/** `2026-11-16` → `16/11/2026` (pt) ou `2026-11-16` (en), como o export (IDIO-05). */
+export const formatDate = (iso: string) => {
+  const [y, mo, d] = iso.split('-').map(Number)
+  return formatDay(new Date(y!, mo! - 1, d))
+}
 
 /** NOVI-08/09: sem versão vista (instalação nova) não há novidade; só versão maior conta. */
 export const hasNews = (current: string, lastSeen: string | undefined) => lastSeen !== undefined && compareVersions(current, lastSeen) > 0

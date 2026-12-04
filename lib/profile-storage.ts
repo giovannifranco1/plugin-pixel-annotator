@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, getLocale, setLocale, type Locale } from '@/lib/i18n'
 import { defaultProfile, normalizeProfile, PROFILE_KEY, type Profile } from '@/lib/profile'
 
 type Changes = Record<string, { newValue?: unknown }>
@@ -76,4 +77,17 @@ export function createProfileStorage(area: ProfileArea | undefined = defaultArea
       return () => area?.onChanged?.removeListener(listener)
     },
   }
+}
+
+/**
+ * IDIO-01/03: aplica o idioma do Perfil (padrão se o storage falhar) e chama `onSwitch` só quando ele muda depois.
+ * Cada superfície (content script, página de opções, background) decide o que refazer na troca.
+ */
+export async function syncLocale(storage: ProfileStorage, onSwitch?: (locale: Locale) => void): Promise<void> {
+  setLocale((await storage.load().catch(() => null))?.locale ?? DEFAULT_LOCALE)
+  storage.onChange((p) => {
+    if (p.locale === getLocale()) return
+    setLocale(p.locale)
+    onSwitch?.(p.locale)
+  })
 }

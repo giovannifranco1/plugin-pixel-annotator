@@ -2,6 +2,23 @@ import type { UiHost } from './host'
 import { captureKeys, el, toggleGroup } from './dom'
 import type { Drawing, DrawTool, Stroke } from '@/lib/types'
 import { blockFor, DRAW_COLORS, rasterStroke } from '@/lib/drawing'
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages({
+  brush: 'Brush', arrow: 'Arrow', circle: 'Circle', cross: 'X',
+  rosa: 'pink', amarelo: 'yellow', ciano: 'cyan',
+  color: (name: string) => `${name} color`,
+  undo: 'Undo', clear: 'Clear', cancel: 'Cancel', save: 'Save',
+  canvas: 'Screenshot to draw on',
+  dialog: 'Draw on screenshot',
+}, {
+  brush: 'Pincel', arrow: 'Seta', circle: 'Círculo', cross: 'X',
+  rosa: 'rosa', amarelo: 'amarelo', ciano: 'ciano',
+  color: (name) => `Cor ${name}`,
+  undo: 'Desfazer', clear: 'Limpar', cancel: 'Cancelar', save: 'Salvar',
+  canvas: 'Print para desenhar',
+  dialog: 'Desenhar no print',
+})
 
 type Compose = (shot: Blob, strokes: Stroke[], block: number) => Promise<Blob>
 
@@ -15,7 +32,7 @@ export interface DrawEditorOptions {
   loadImage?: (blob: Blob) => Promise<ImageBitmap>
 }
 
-const TOOLS: Array<[DrawTool, string]> = [['brush', 'Pincel'], ['arrow', 'Seta'], ['circle', 'Círculo'], ['cross', 'X']]
+const TOOLS: readonly DrawTool[] = ['brush', 'arrow', 'circle', 'cross']
 
 /** Pinta os traços em blocos inteiros: sem antialias (DESE-02). */
 function paintStrokes(ctx: CanvasRenderingContext2D, strokes: readonly Stroke[], block: number): void {
@@ -51,7 +68,7 @@ export function openDrawEditor(ui: UiHost, opts: DrawEditorOptions): { close(): 
   let frame = 0
 
   const canvas = el('canvas', { width: 1, height: 1 })
-  canvas.setAttribute('aria-label', 'Print para desenhar')
+  canvas.setAttribute('aria-label', m('canvas'))
   const ctx = canvas.getContext('2d')
   const base = document.createElement('canvas')
   const baseCtx = base.getContext('2d')
@@ -86,22 +103,23 @@ export function openDrawEditor(ui: UiHost, opts: DrawEditorOptions): { close(): 
   const toolbar = el(
     'div',
     { className: 'pxa-draw-bar' },
-    toggleGroup(TOOLS.map(([t, label]) => [labeled(el('button', { textContent: label }), label, t === tool), () => { tool = t }])),
-    toggleGroup(Object.entries(DRAW_COLORS).map(([name, hex]) => {
-      const swatch = labeled(el('button', { className: 'pxa-swatch', title: name }), `Cor ${name}`, hex === color)
+    toggleGroup(TOOLS.map((t) => [labeled(el('button', { textContent: m(t) }), m(t), t === tool), () => { tool = t }])),
+    toggleGroup((Object.entries(DRAW_COLORS) as Array<[keyof typeof DRAW_COLORS, string]>).map(([id, hex]) => {
+      const name = m(id)
+      const swatch = labeled(el('button', { className: 'pxa-swatch', title: name }), m('color')(name), hex === color)
       swatch.style.background = hex
       return [swatch, () => { color = hex }]
     })),
-    el('button', { type: 'button', textContent: 'Desfazer', title: 'Ctrl/Cmd+Z', onclick: undo }),
-    el('button', { type: 'button', textContent: 'Limpar', onclick: () => { strokes.length = 0; rebuild() } }),
+    el('button', { type: 'button', textContent: m('undo'), title: 'Ctrl/Cmd+Z', onclick: undo }),
+    el('button', { type: 'button', textContent: m('clear'), onclick: () => { strokes.length = 0; rebuild() } }),
   )
 
-  const cancelBtn = el('button', { type: 'button', textContent: 'Cancelar' })
-  const saveBtn = el('button', { type: 'button', className: 'pxa-primary', textContent: 'Salvar' })
+  const cancelBtn = el('button', { type: 'button', textContent: m('cancel') })
+  const saveBtn = el('button', { type: 'button', className: 'pxa-primary', textContent: m('save') })
   const box = el('div', { className: 'pxa-draw-box' }, toolbar, el('div', { className: 'pxa-draw-canvas' }, canvas), el('div', { className: 'pxa-draw-actions' }, cancelBtn, saveBtn))
   const modal = el('div', { className: 'pxa-draw' }, box)
   modal.setAttribute('role', 'dialog')
-  modal.setAttribute('aria-label', 'Desenhar no print')
+  modal.setAttribute('aria-label', m('dialog'))
   ui.layer.append(modal)
 
   /** Exibe o print o maior possível na tela; ampliação em escala inteira para os pixels ficarem nítidos. */

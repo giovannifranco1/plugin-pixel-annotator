@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { setLocale } from '@/lib/i18n'
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
 import { createScanner, SCAN_TIMEOUT_MS } from '@/entrypoints/annotator.content/ui/scanner'
 import { STYLES } from '@/entrypoints/annotator.content/ui/styles'
@@ -226,5 +227,25 @@ describe('scanner', () => {
     scanner.stopAll()
     expect(!!scanner.state(a.id)).toBe(false)
     expect(badges()).toHaveLength(0)
+  })
+})
+
+describe('IDIO-04 scanner em inglês', () => {
+  afterEach(() => setLocale('pt'))
+  test('IDIO-04 selos e aria-label em inglês', () => {
+    setLocale('en')
+    const a = annotated('#a', new DOMRect(10, 20, 100, 40))
+    const b = annotated('#b', new DOMRect(10, 120, 100, 40))
+    const scanner = createScanner(ui, store, { requested: (id) => (id === b.id ? 3 : 1) })
+    scanner.start(a.id, b.id)
+    expect(scanner.state(a.id)!.label).toBe('Claude working…')
+    expect(scanner.state(b.id)!.label).toBe('Claude generating 3 variants…')
+    scanner.wait(a.id)
+    expect(scanner.state(a.id)!.label).toBe('Claude is waiting for you')
+    scanner.wait(a.id, 'which color?')
+    expect(scanner.state(a.id)!.label).toBe('Claude asked: which color?')
+    scanner.queue(b.id)
+    expect(scanner.state(b.id)!.label).toBe('Variants queued')
+    expect(ui.root.querySelector('.pxa-scan-badge button')!.getAttribute('aria-label')).toBe(`Hide the scanner for annotation ${a.number}`)
   })
 })

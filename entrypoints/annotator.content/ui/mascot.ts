@@ -1,5 +1,14 @@
 import { el } from './dom'
 import { pixelIcon } from './icons'
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages({
+  label: (mood: string) => `PxA mascot: ${mood}`,
+  idle: 'idle', feliz: 'happy', susto: 'startled', festa: 'party', dormindo: 'sleeping',
+}, {
+  label: (mood) => `Mascote do PxA: ${mood}`,
+  idle: 'idle', feliz: 'feliz', susto: 'susto', festa: 'festa', dormindo: 'dormindo',
+})
 
 export const MOODS = ['idle', 'feliz', 'susto', 'festa', 'dormindo'] as const
 export type Mood = (typeof MOODS)[number]
@@ -97,7 +106,7 @@ export function createMascot() {
   function draw(mood: Mood) {
     current = mood
     node.dataset.mood = mood
-    node.setAttribute('aria-label', `Mascote do PxA: ${mood}`)
+    node.setAttribute('aria-label', m('label')(m(mood)))
     node.replaceChildren(frames[mood])
   }
   draw('idle')

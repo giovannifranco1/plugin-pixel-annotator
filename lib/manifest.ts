@@ -1,5 +1,17 @@
 import { isVariant, isVariantCount, MAX_VARIANTS, type Annotation, type Stroke, type VariantRound } from './types'
 import { shotFiles } from './export-names'
+import { defineMessages } from './i18n'
+
+const m = defineMessages(
+  {
+    invalid: 'Invalid pxa.json.',
+    unknownVersion: (v: number) => `pxa.json has unknown version ${v}.`,
+  },
+  {
+    invalid: 'pxa.json inválido.',
+    unknownVersion: (v) => `pxa.json com versão ${v} desconhecida.`,
+  },
+)
 
 export const SCHEMA_VERSION = 1
 export const MANIFEST_FILE = 'pxa.json'
@@ -103,7 +115,7 @@ function dropInvalidVariants(a: Record<string, unknown>): Record<string, unknown
 
 /** Valida o `pxa.json` (IMPO-02) com mensagens que o dev entende. */
 export function parseManifest(text: string): ParsedManifest {
-  const invalid: ParsedManifest = { ok: false, error: 'pxa.json inválido.' }
+  const invalid: ParsedManifest = { ok: false, error: m('invalid') }
   let data: unknown
   try {
     data = JSON.parse(text)
@@ -112,7 +124,7 @@ export function parseManifest(text: string): ParsedManifest {
   }
   if (!isObj(data)) return invalid
   if (data.schemaVersion !== SCHEMA_VERSION) {
-    return isNum(data.schemaVersion) ? { ok: false, error: `pxa.json com versão ${data.schemaVersion} desconhecida.` } : invalid
+    return isNum(data.schemaVersion) ? { ok: false, error: m('unknownVersion')(data.schemaVersion) } : invalid
   }
   if (!isStr(data.origin) || !Array.isArray(data.annotations) || !data.annotations.every(isManifestAnnotation)) return invalid
   const annotations = (data.annotations as Array<Record<string, unknown>>).map((a) => dropInvalidVariants(dropInvalidResolution(a)))

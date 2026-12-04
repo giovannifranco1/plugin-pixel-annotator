@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { fakeBrowser } from 'wxt/testing/fake-browser'
 import background, { BRIDGE_TOKEN_KEY, KEEPALIVE_ALARM, getBridgeToken, markReload, navigateForFocus, onTabUpdated, setBridgeToken, toggle } from '@/entrypoints/background'
 import type { MockInstance } from 'vitest'
-import { ANNOTATOR_FILE, BLOCKED_TITLE, PROBE_FILE } from '@/lib/messages'
+import { ANNOTATOR_FILE, blockedTitle, PROBE_FILE } from '@/lib/messages'
 
 const TAB = 7
 // As assinaturas do @wxt-dev/browser não descrevem o retorno real das APIs; o spy precisa de um tipo livre.
@@ -84,7 +84,7 @@ describe('background', () => {
     spy(browser.tabs, 'sendMessage').mockRejectedValue(NO_RECEIVER)
     await toggle(TAB)
     expect(await browser.action.getBadgeText({ tabId: TAB })).toBe('!')
-    expect(await browser.action.getTitle({ tabId: TAB })).toBe(BLOCKED_TITLE)
+    expect(await browser.action.getTitle({ tabId: TAB })).toBe(blockedTitle())
   })
 
   test('PLAT-02 sucesso limpa badge e título', async () => {

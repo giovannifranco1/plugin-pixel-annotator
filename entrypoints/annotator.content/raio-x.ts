@@ -5,6 +5,7 @@ import type { UiHost } from './ui/host'
 import { createLoupe, type LoupeDeps } from './ui/loupe'
 import type { MenuTool } from './ui/panel'
 import { showToast } from './ui/toast'
+import { defineMessages } from '@/lib/i18n'
 
 export interface RaioXActions {
   /** Abre a nota pré-preenchida e cria uma anotação por alvo ao salvar. */
@@ -23,12 +24,29 @@ export interface RaioXDeps {
 }
 
 /** Ferramentas Raio-X (Detector e Lupa), entregues ao menu de ações do Painel. */
+const m = defineMessages(
+  {
+    gone: (n: number) => (n === 1 ? '1 element is gone from the page' : `${n} elements are gone from the page`),
+    detector: 'Detector',
+    detectorTitle: 'List the colors, fonts and spacing on the page',
+    loupe: 'Loupe',
+    loupeTitle: 'Pixel zoom with the hex color (click copies, Esc exits)',
+  },
+  {
+    gone: (n) => (n === 1 ? '1 elemento sumiu da página' : `${n} elementos sumiram da página`),
+    detector: 'Detector',
+    detectorTitle: 'Listar cores, fontes e espaçamentos da página',
+    loupe: 'Lupa',
+    loupeTitle: 'Zoom pixel com a cor em hex (clique copia, Esc sai)',
+  },
+)
+
 export function createRaioX(ui: UiHost, actions: RaioXActions, deps: RaioXDeps = {}) {
   /** "Anotar" um Achado: pula elementos que sumiram (e avisa) e limita a 5 alvos (DETE-05). */
   function annotateFinding(elements: Element[], note: string) {
     const alive = elements.filter((e) => e.isConnected)
     const gone = elements.length - alive.length
-    if (gone) showToast(ui, gone === 1 ? '1 elemento sumiu da página' : `${gone} elementos sumiram da página`)
+    if (gone) showToast(ui, m('gone')(gone))
     if (alive.length) actions.annotate(alive.length > MAX_FINDING_ANNOTATIONS ? alive.slice(0, 1) : alive, note)
   }
 
@@ -38,8 +56,8 @@ export function createRaioX(ui: UiHost, actions: RaioXActions, deps: RaioXDeps =
 
   const tools: MenuTool[] = [
     {
-      label: 'Detector',
-      title: 'Listar cores, fontes e espaçamentos da página',
+      label: m('detector'),
+      title: m('detectorTitle'),
       isOn: () => report.isOpen(),
       toggle() {
         if (report.isOpen()) report.hide()
@@ -48,8 +66,8 @@ export function createRaioX(ui: UiHost, actions: RaioXActions, deps: RaioXDeps =
       },
     },
     {
-      label: 'Lupa',
-      title: 'Zoom pixel com a cor em hex (clique copia, Esc sai)',
+      label: m('loupe'),
+      title: m('loupeTitle'),
       isOn: () => loupe.isOn(),
       toggle() {
         loupe.setOn(!loupe.isOn())

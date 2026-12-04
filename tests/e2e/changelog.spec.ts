@@ -26,7 +26,7 @@ test('NOVI-08 instalação nova não mostra o ponto de novidade', async ({ page,
 })
 
 test('NOVI-09/10 depois de atualizar: ponto no ⋮ até abrir o Changelog', async ({ page, sw, toggle }) => {
-  await sw.evaluate(() => (globalThis as any).chrome.storage.local.set({ 'pxa:profile': { version: 1, theme: 'padrao', sound: false, lastSeenVersion: '0.9.0' } }))
+  await sw.evaluate(() => (globalThis as any).chrome.storage.local.set({ 'pxa:profile': { version: 1, theme: 'padrao', sound: false, lastSeenVersion: '0.9.0', locale: 'pt' } }))
   await page.goto(`${BASE}/index.html`)
   await toggle(page)
   await expect(actionsButton(page)).toHaveClass(/pxa-news/)

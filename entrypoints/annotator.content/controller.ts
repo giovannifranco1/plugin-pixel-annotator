@@ -35,6 +35,40 @@ import { isSent, pendingFollowUp, wantsVariants, wentToClaude, type VariantCount
 import { createScanner } from './ui/scanner'
 import { copyPrompt } from '@/lib/send-prompt'
 import { MAX_SEND_IDS } from '@/lib/bridge-protocol'
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages(
+  {
+    followUpPlaceholder: (n: number) => `#${n}: what still isn't right?`,
+    annotateFailed: 'Could not annotate',
+    openingAnnotation: 'Opening the annotation page…',
+    elementNotFound: 'element not found on this screen',
+    nothingNew: 'Nothing new: these annotations are already here.',
+    foreignOrigin: (host: string) => ` · annotations from ${host}`,
+    imported: (n: number) => plural(n, 'annotation imported', 'annotations imported'),
+    promptCopied: 'Request copied — paste it into Claude Code',
+    promptCopyFailed: "Couldn't copy the request.",
+    copyPrompt: 'Copy request',
+    sent: "Sent to Claude. If nothing happens, open the session with the PxA channel or copy the request.",
+    siteBlocked: 'This site is not in Allowed sites: nothing was sent to Claude.',
+    bridgeDisconnected: 'The Bridge is not connected.',
+  },
+  {
+    followUpPlaceholder: (n) => `#${n}: o que ainda não ficou bom?`,
+    annotateFailed: 'Falha ao anotar',
+    openingAnnotation: 'Abrindo a página da anotação…',
+    elementNotFound: 'elemento não encontrado nesta tela',
+    nothingNew: 'Nada novo: essas anotações já estão aqui.',
+    foreignOrigin: (host) => ` · anotações de ${host}`,
+    imported: (n) => plural(n, 'anotação importada', 'anotações importadas'),
+    promptCopied: 'Pedido copiado — cole no Claude Code',
+    promptCopyFailed: 'Não consegui copiar o pedido.',
+    copyPrompt: 'Copiar pedido',
+    sent: 'Enviado ao Claude. Se nada acontecer, abra a sessão com o canal do PxA ou copie o pedido.',
+    siteBlocked: 'Este site não está nos Sites liberados: nada foi mandado ao Claude.',
+    bridgeDisconnected: 'A Ponte não está conectada.',
+  },
+)
 
 export type ControllerState = 'inactive' | 'active' | 'editing' | 'capturing' | 'presenting'
 
@@ -82,7 +116,26 @@ const isMobile = () => categoryOf(innerWidth) === 'mobile'
  */
 export function createController(deps: ControllerDeps = {}) {
   const ui = deps.ui ?? createHost()
-  const store = deps.store ?? createStore()
+  // IDIO-03: store e Perfil sobrevivem ao controller (a troca de idioma remonta com os mesmos). Toda assinatura
+  // feita através deles fica anotada e sai no `destroy()`, sem cada módulo precisar devolver o desligador.
+  const disposers: Array<() => void> = []
+  const track = <T extends object, K extends keyof T>(target: T, method: K): T =>
+    new Proxy(target, {
+      get: (t, key) =>
+        key === method
+          ? (...args: unknown[]) => {
+              const unsubscribe = (Reflect.get(t, key) as (...a: unknown[]) => () => void).apply(t, args)
+              // Quem desliga antes (o `deactivate`) também sai da lista: ligar/desligar não acumula.
+              const off = () => {
+                disposers.splice(disposers.indexOf(off) >>> 0, 1)
+                unsubscribe()
+              }
+              disposers.push(off)
+              return off
+            }
+          : Reflect.get(t, key),
+    })
+  const store = track(deps.store ?? createStore(), 'subscribe')
   const defaultStyle = createDefaultStyle(ui)
   const capture = deps.capture ?? ((el: Element, note: string, settings) => captureContext(el, note, { ui, defaultStyle, settings }))
   const overlay = createOverlay(ui)
@@ -126,7 +179,7 @@ export function createController(deps: ControllerDeps = {}) {
   }
   /** Onde o editor abre: no elemento, ou no canto de cima quando ele não está na tela. */
   const editorAnchor = (id: string) => resolveAnnotation(store, id)?.getBoundingClientRect() ?? new DOMRect(Math.max(8, innerWidth - 680), 80, 0, 0)
-  const followUpPlaceholder = (n: number) => `#${n}: o que ainda não ficou bom?`
+  const followUpPlaceholder = (n: number) => m('followUpPlaceholder')(n)
   const applyProfile = (p: Profile) => {
     captureCfg = p.capture
     if (defaultVariants !== p.claude.variants) {
@@ -211,7 +264,7 @@ export function createController(deps: ControllerDeps = {}) {
     try {
       store.add({ ...(await capture(el, note, captureCfg)), ...(errors && { errors }), ...(variants && { variantCount: defaultVariants }) }, el) // GERA-03
     } catch {
-      showToast(ui, 'Falha ao anotar')
+      showToast(ui, m('annotateFailed'))
     } finally {
       if (state === 'capturing') state = 'active'
     }
@@ -230,7 +283,7 @@ export function createController(deps: ControllerDeps = {}) {
   /** Guarda o foco pendente e pede ao background para abrir a URL e reativar o PxA ao carregar. */
   function navigateToAnnotation(id: string, url: string) {
     try { sessionStorage.setItem(PENDING_FOCUS_KEY, id) } catch { /* sem sessionStorage: segue sem refoco */ }
-    showToast(ui, 'Abrindo a página da anotação…')
+    showToast(ui, m('openingAnnotation'))
     void Promise.resolve(browser.runtime.sendMessage({ type: 'pxa:navigate', url } satisfies PxaMessage)).catch(() => {})
   }
 
@@ -247,7 +300,7 @@ export function createController(deps: ControllerDeps = {}) {
       if (state !== 'active') return
       const el = resolveAnnotation(store, target)
       if (el) return focusElement(el)
-      if (Date.now() - started >= PENDING_FOCUS_TIMEOUT_MS) return void showToast(ui, 'elemento não encontrado nesta tela')
+      if (Date.now() - started >= PENDING_FOCUS_TIMEOUT_MS) return void showToast(ui, m('elementNotFound'))
       pendingFocusTimer = setTimeout(attempt, PENDING_FOCUS_RETRY_MS)
     }
     attempt()
@@ -261,7 +314,7 @@ export function createController(deps: ControllerDeps = {}) {
       // Anotação de outra rota: vai até a URL onde foi anotada e refoca quando a página carregar.
       const a = store.get(id)
       if (where === 'other-route' && a?.url && a.url !== location.href) return navigateToAnnotation(id, a.url)
-      showToast(ui, 'elemento não encontrado nesta tela')
+      showToast(ui, m('elementNotFound'))
     },
     onEdit(id) {
       const a = store.get(id)
@@ -302,12 +355,12 @@ export function createController(deps: ControllerDeps = {}) {
   }, raioX.tools)
 
   // Um Perfil só para Diversão, Changelog e Configurações: as gravações entram na mesma fila e não se sobrepõem.
-  const profile = deps.profile ?? createProfileStorage()
+  const profile = track(deps.profile ?? createProfileStorage(), 'onChange')
   const fun = createFun(ui, store, panel.mount, { storage: profile })
   const changelog = createChangelog(ui, { ...deps.changelog, storage: profile, onNewsChange: (news) => panel.setNews(news) })
   const { send, listen } = { ...bridgeDefaults, ...deps.bridge }
   const settings = createSettings(ui, { send, listen, storage: profile })
-  if (deps.unloadGuard ?? true) installUnloadGuard(store)
+  if (deps.unloadGuard ?? true) disposers.push(installUnloadGuard(store))
 
   /** Modo Apresentação (APRE-01..06): hover/clique de anotar ignoram estados fora de `active`. */
   function onPresent() {
@@ -348,9 +401,9 @@ export function createController(deps: ControllerDeps = {}) {
     const result = await readImportFile(file)
     if (!result.ok) return showToast(ui, result.error, 5000)
     const added = store.importAnnotations(result.annotations, result.origin)
-    if (added === 0) return showToast(ui, 'Nada novo: essas anotações já estão aqui.')
-    const foreign = result.origin !== location.origin ? ` · anotações de ${hostOf(result.origin)}` : '' // IMPO-04
-    showToast(ui, `${plural(added, 'anotação importada', 'anotações importadas')}${foreign}`, foreign ? 5000 : 2500)
+    if (added === 0) return showToast(ui, m('nothingNew'))
+    const foreign = result.origin !== location.origin ? m('foreignOrigin')(hostOf(result.origin)) : '' // IMPO-04
+    showToast(ui, `${m('imported')(added)}${foreign}`, foreign ? 5000 : 2500)
   }
 
   /** Copia o pedido (ENVI-03). Chamado direto do clique: o clipboard pede gesto do dev. */
@@ -359,9 +412,9 @@ export function createController(deps: ControllerDeps = {}) {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard indisponível')
       await navigator.clipboard.writeText(copyPrompt(location.origin, numbers))
-      showToast(ui, 'Pedido copiado — cole no Claude Code', 3500)
+      showToast(ui, m('promptCopied'), 3500)
     } catch {
-      showToast(ui, 'Não consegui copiar o pedido.')
+      showToast(ui, m('promptCopyFailed'))
     }
   }
 
@@ -383,10 +436,10 @@ export function createController(deps: ControllerDeps = {}) {
         scanner.start(...batch.filter(scans)) // SCAN-01/GERA-05: só as com variantes pedidas
       }
     }
-    const copy = { label: 'Copiar pedido', run: () => void copyRequest(known) }
-    if (res.ok) return showToast(ui, 'Enviado ao Claude. Se nada acontecer, abra a sessão com o canal do PxA ou copie o pedido.', 8000, copy)
-    if (res.error === 'site-blocked') return showToast(ui, 'Este site não está nos Sites liberados: nada foi mandado ao Claude.', 5000)
-    showToast(ui, 'A Ponte não está conectada.', 8000, copy)
+    const copy = { label: m('copyPrompt'), run: () => void copyRequest(known) }
+    if (res.ok) return showToast(ui, m('sent'), 8000, copy)
+    if (res.error === 'site-blocked') return showToast(ui, m('siteBlocked'), 5000)
+    showToast(ui, m('bridgeDisconnected'), 8000, copy)
   }
 
   /**
@@ -510,10 +563,14 @@ export function createController(deps: ControllerDeps = {}) {
     isActive: () => state !== 'inactive',
     state: () => state,
     store,
+    /** IDIO-03: a janela de Configurações está aberta (para reabrir depois de remontar no idioma novo). */
+    settingsOpen: () => settings.isOpen(),
+    openSettings: () => settings.open(),
     /** VIVA-02: script órfão (extensão recarregada): desliga o modo e tira a UI da página, sem volta. */
     destroy() {
       if (state !== 'inactive') deactivate()
       ui.host.remove()
+      for (const off of disposers.splice(0)) off()
     },
   }
 }

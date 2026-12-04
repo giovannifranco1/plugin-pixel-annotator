@@ -6,6 +6,30 @@ import type { AnnotationStore } from '@/lib/store'
 import { displayShot } from '@/lib/export-names'
 import { locate } from '@/lib/resolve'
 import { CATEGORY_ICON, categoryOf } from '@/lib/viewport'
+import { defineMessages } from '@/lib/i18n'
+
+const m = defineMessages(
+  {
+    region: 'Annotation presentation',
+    otherViewport: (then: string, now: string) => `annotated at ${then}, you are at ${now}`,
+    notFound: 'element not found',
+    annotatedAt: (path: string) => `annotated at ${path}`,
+    shotAlt: (n: number) => `Screenshot of annotation ${n}`,
+    previous: 'Previous',
+    next: 'Next',
+    exit: 'Exit presentation',
+  },
+  {
+    region: 'Apresentação das anotações',
+    otherViewport: (then, now) => `anotada em ${then}, você está em ${now}`,
+    notFound: 'elemento não encontrado',
+    annotatedAt: (path) => `anotada em ${path}`,
+    shotAlt: (n) => `Print da anotação ${n}`,
+    previous: 'Anterior',
+    next: 'Próxima',
+    exit: 'Sair da apresentação',
+  },
+)
 
 export interface PresentationOptions {
   /** Saída pelo usuário (Esc ou ✕). `close()` chamado de fora não dispara isto. */
@@ -31,7 +55,7 @@ export function openPresentation(ui: UiHost, store: AnnotationStore, opts: Prese
 
   const spot = el('div', { className: 'pxa-spot' })
   const card = el('section', { className: 'pxa-present' })
-  card.setAttribute('aria-label', 'Apresentação das anotações')
+  card.setAttribute('aria-label', m('region'))
   card.setAttribute('aria-live', 'polite')
   ui.layer.classList.add(PRESENTING_CLASS)
   ui.layer.append(spot, card)
@@ -71,14 +95,14 @@ export function openPresentation(ui: UiHost, store: AnnotationStore, opts: Prese
     const v = a.viewport
     const here = categoryOf(innerWidth)
     if (v.category !== here) {
-      extra.push(el('p', { className: 'pxa-present-warn', textContent: `anotada em ${CATEGORY_ICON[v.category]} ${v.width}px, você está em ${CATEGORY_ICON[here]} ${innerWidth}px` }))
+      extra.push(el('p', { className: 'pxa-present-warn', textContent: m('otherViewport')(`${CATEGORY_ICON[v.category]} ${v.width}px`, `${CATEGORY_ICON[here]} ${innerWidth}px`) }))
     }
     if (!target) {
-      extra.push(el('p', { className: 'pxa-present-where', textContent: where === 'missing' ? 'elemento não encontrado' : `anotada em ${a.path}` }))
+      extra.push(el('p', { className: 'pxa-present-where', textContent: where === 'missing' ? m('notFound') : m('annotatedAt')(a.path) }))
       const shot = displayShot(a)
       if (shot) {
         shotUrl = URL.createObjectURL(shot)
-        extra.push(el('img', { className: 'pxa-present-shot', src: shotUrl, alt: `Print da anotação ${a.number}` }))
+        extra.push(el('img', { className: 'pxa-present-shot', src: shotUrl, alt: m('shotAlt')(a.number) }))
       }
     }
 
@@ -94,9 +118,9 @@ export function openPresentation(ui: UiHost, store: AnnotationStore, opts: Prese
       el(
         'footer',
         {},
-        nav('Anterior', '◀', () => show(index - 1), index === 0),
-        nav('Próxima', '▶', () => show(index + 1), index === list.length - 1),
-        nav('Sair da apresentação', '✕', exit),
+        nav(m('previous'), '◀', () => show(index - 1), index === 0),
+        nav(m('next'), '▶', () => show(index + 1), index === list.length - 1),
+        nav(m('exit'), '✕', exit),
       ),
     )
   }

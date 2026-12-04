@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { setLocale } from '@/lib/i18n'
 import { createController as create, type ControllerDeps } from '@/entrypoints/annotator.content/controller'
 import { createHost, type UiHost } from '@/entrypoints/annotator.content/ui/host'
 import { annotation, draft } from './fixtures/annotations'
@@ -8,6 +9,7 @@ import type { PageError } from '@/lib/types'
 import type { BridgeReqResponse, PxaMessage } from '@/lib/messages'
 import type { MessageListener } from '@/entrypoints/annotator.content/bridge-link'
 import { createProfileStorage } from '@/lib/profile-storage'
+import { createStore } from '@/lib/store'
 
 let ui: UiHost
 const created: Array<ReturnType<typeof create>> = []
@@ -1062,3 +1064,43 @@ describe('controller: Mandar pro Claude, scanner e conexão (feature mcp-enviar-
   })
 })
 
+
+describe('IDIO-04 avisos do controller em inglês', () => {
+  afterEach(() => setLocale('pt'))
+  test('IDIO-04 anotação de outra rota avisa em inglês', () => {
+    setLocale('en')
+    const c = createController({ ui, capture })
+    c.toggle()
+    c.store.add(draft())
+    const send = vi.spyOn(browser.runtime, 'sendMessage').mockResolvedValue(undefined as never)
+    ui.root.querySelector<HTMLButtonElement>('.pxa-item-main')!.click()
+    expect(ui.root.querySelector('.pxa-toast')!.textContent).toBe('Opening the annotation page…')
+    send.mockRestore()
+    sessionStorage.clear()
+  })
+})
+
+test('IDIO-03 destroy solta todas as assinaturas no store e no Perfil (a troca de idioma remonta com os mesmos)', async () => {
+  const store = createStore()
+  const profile = createProfileStorage()
+  let live = 0
+  const counted = <F extends (...a: never[]) => () => void>(fn: F) =>
+    ((...a: Parameters<F>) => {
+      live++
+      const off = fn(...a)
+      return () => {
+        live--
+        off()
+      }
+    }) as unknown as F
+  store.subscribe = counted(store.subscribe.bind(store))
+  profile.onChange = counted(profile.onChange.bind(profile))
+  const c = createController({ ui, capture, store, profile, unloadGuard: false })
+  c.toggle()
+  await vi.waitFor(() => expect(c.isActive()).toBe(true))
+  expect(live).toBeGreaterThan(0)
+  c.toggle()
+  c.toggle()
+  c.destroy()
+  expect(live).toBe(0)
+})

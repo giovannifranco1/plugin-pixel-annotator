@@ -1,4 +1,6 @@
-import changelogText from '@/CHANGELOG.md?raw'
+import changelogPt from '@/CHANGELOG.md?raw'
+import changelogEn from '@/CHANGELOG.en.md?raw'
+import { defineMessages } from '@/lib/i18n'
 import { formatDate, hasNews, inlineParts, parseChangelog, type ChangelogEntry } from '@/lib/changelog'
 import { createProfileStorage, type ProfileStorage } from '@/lib/profile-storage'
 import { captureKeys, el } from './dom'
@@ -9,11 +11,16 @@ export interface ChangelogDeps {
   storage?: ProfileStorage
   /** Versão instalada; padrão: a do manifest (o WXT copia do package.json). */
   version?: string
-  /** Conteúdo do CHANGELOG.md; padrão: o arquivo da raiz, embutido no build. */
+  /** Conteúdo do changelog; padrão: CHANGELOG.en.md ou CHANGELOG.md (IDIO-06), embutidos no build. */
   text?: string
   /** O ponto de novidade acendeu ou apagou (NOVI-09/10/11). */
   onNewsChange?(news: boolean): void
 }
+
+const m = defineMessages(
+  { close: 'Close changelog', title: 'PxA Changelog', current: 'current', empty: 'No versions recorded.', text: changelogEn },
+  { close: 'Fechar changelog', title: 'Changelog do PxA', current: 'atual', empty: 'Nenhuma versão registrada.', text: changelogPt },
+)
 
 const manifestVersion = () => {
   try {
@@ -35,11 +42,11 @@ export function createChangelog(ui: UiHost, deps: ChangelogDeps = {}) {
   let news = false
 
   const close = el('button', { type: 'button', className: 'pxa-icon pxa-head-btn', textContent: '×', onclick: () => hide() })
-  close.setAttribute('aria-label', 'Fechar changelog')
-  const header = el('header', {}, el('span', { className: 'pxa-changelog-title', textContent: 'Changelog do PxA' }), close)
+  close.setAttribute('aria-label', m('close'))
+  const header = el('header', {}, el('span', { className: 'pxa-changelog-title', textContent: m('title') }), close)
   const body = el('div', { className: 'pxa-changelog-body' })
   const box = el('section', { className: 'pxa-window pxa-changelog' }, header, body)
-  box.setAttribute('aria-label', 'Changelog do PxA')
+  box.setAttribute('aria-label', m('title'))
   box.style.display = 'none'
   ui.layer.append(box)
   makeDraggable(box, header) // NOVI-05
@@ -54,7 +61,7 @@ export function createChangelog(ui: UiHost, deps: ChangelogDeps = {}) {
         e.version,
         ' ',
         el('span', { className: 'pxa-changelog-date', textContent: formatDate(e.date) }),
-        ...(e.version === version ? [' ', el('span', { className: 'pxa-changelog-current', textContent: 'atual' })] : []), // NOVI-03
+        ...(e.version === version ? [' ', el('span', { className: 'pxa-changelog-current', textContent: m('current') })] : []), // NOVI-03
       ),
       el('ul', {}, ...e.items.map((item) => el('li', {}, ...inline(item)))),
     )
@@ -64,8 +71,8 @@ export function createChangelog(ui: UiHost, deps: ChangelogDeps = {}) {
 
   /** Texto e versão não mudam enquanto o content script vive: monta uma vez, na 1ª abertura. */
   function render() {
-    const entries = parseChangelog(deps.text ?? changelogText)
-    body.replaceChildren(...(entries.length ? entries.map(entry) : [el('p', { className: 'pxa-empty', textContent: 'Nenhuma versão registrada.' })]))
+    const entries = parseChangelog(deps.text ?? m('text'))
+    body.replaceChildren(...(entries.length ? entries.map(entry) : [el('p', { className: 'pxa-empty', textContent: m('empty') })]))
   }
 
   function setNews(value: boolean) {
