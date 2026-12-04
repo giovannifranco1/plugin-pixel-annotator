@@ -1,6 +1,7 @@
 # Convenções
 
-- Código e identificadores em inglês; docs, specs e UI em PT-BR (com acentuação).
+- Código e identificadores em inglês; docs e specs em PT-BR (com acentuação).
+- UI e export em dois idiomas (IDIO): inglês padrão, português opcional. Cada módulo declara `const m = defineMessages({ ...en }, { ...pt })` (`lib/i18n.ts`) e chama `m('chave')` dentro da função que monta a UI, nunca no topo do módulo (a troca de idioma remonta a UI). Testes de unidade rodam em `pt` (`tests/unit/setup.ts`); os E2E gravam `locale: 'pt'` no perfil (`setProfileLocale` do harness).
 - Prefixo `pxa` em classes, atributos, eventos e mensagens (ex: `data-pxa-ignore`, `data-pxa-probe`, eventos `pxa:probe-request`/`pxa:probe-response`, mensagens `pxa:toggle`/`pxa:capture`). Os nomes ficam em `lib/messages.ts`; não escrever as strings à mão.
 - Arquivos TS em kebab-case; tipos em PascalCase; funções camelCase.
 - UI injetada: elementos criados com `el()` (`ui/dom.ts`) dentro do host do Shadow DOM; CSS só em `ui/styles.ts`.
@@ -10,7 +11,7 @@
 - Campos novos de `Annotation` são opcionais e só existem com conteúdo (`errors` com ≥1 erro; o store normaliza). Nomes de arquivos em `shots/` saem só de `shotFiles()` (`lib/export-names.ts`).
 - Lógica pura vai em `lib/` (sem `browser.*`), testável no Vitest.
 - Cores da UI só por `var(--pxa-*)` em `ui/styles.ts`; valor novo de cor vira variável em `THEME_VARS` com valor em todos os temas (o teste de contraste cobre texto/fundo). Exceção: marcadores (cor da categoria). Ícones pixel: `K` (contorno) é `currentColor` e segue o texto do botão; as demais letras da paleta são cores fixas.
-- **Release:** toda versão nova do `package.json` ganha entrada no `CHANGELOG.md` (`## X.Y.Z — AAAA-MM-DD` + itens `- `, PT-BR, escrita para quem usa). O teste NOVI-16 falha sem ela.
+- **Release:** toda versão nova do `package.json` ganha entrada no `CHANGELOG.md` (`## X.Y.Z — AAAA-MM-DD` + itens `- `, PT-BR, escrita para quem usa), e a mesma entrada em inglês no `CHANGELOG.en.md`. O teste NOVI-16 falha sem ela.
 - Janelas arrastáveis usam a classe `pxa-window` (moldura e cabeçalho-alça em `ui/styles.ts`) + `makeDraggable`.
 - Commits: Conventional Commits. Scopes: `content`, `background`, `capture`, `export`, `ui`, `build`, `specs`, `mcp` (Servidor PxA).
 
