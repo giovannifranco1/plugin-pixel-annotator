@@ -5,15 +5,112 @@ import { originalShotName, shotName } from './export-names'
 import { OUTER_HTML_LIMIT } from './outer-html'
 import { hostOf, pad, plural, variantLetter } from './format'
 import { errorCountLabel, errorText } from './error-log'
-import { wantsVariants, type PageError, type RoundOutcome, type VariantRound } from './types'
+import { wantsVariants, type Orientation, type PageError, type RoundOutcome, type VariantRound } from './types'
+import { defineMessages, formatDay, formatNumber } from './i18n'
+
+// IDIO-04: o feedback.md, o "Copiar markdown" e o get_annotation seguem o idioma da interface.
+const m = defineMessages(
+  {
+    component: 'Component',
+    file: 'File',
+    print: 'Screenshot',
+    printUnavailable: 'unavailable',
+    printTooBig: 'not sent (too large)',
+    printPartial: ' (partial screenshot)',
+    printAttached: 'image attached',
+    withDrawing: ' (with drawing)',
+    withDrawingOriginal: (file: string) => ` (with drawing; original at ${file})`,
+    consoleErrors: '**Console errors:**',
+    resolved: (day: string, summary: string) => `**Resolved** (${day}): ${summary}`,
+    outcomeChosen: (letter: string) => `chosen: ${letter}`,
+    outcomeNone: 'kept the original',
+    outcomeRegenerate: 'asked for others',
+    outcomeNoAnswer: 'no answer',
+    outcomeDismissed: 'dismissed',
+    outcomeReplaced: 'replaced by another round',
+    followUpsTitle: '**Follow-ups requested after sending** (the last one is the current request; the note above is the original request):',
+    followUpAfter: (after: string) => `After "${after}": `,
+    requested: (n: number) => `- **Requested variants:** ${n} (required: propose ${n} variants with propose_variants before touching the code; do not ask the dev, they pick in PxA)`,
+    variants: (n: number) => plural(n, 'variant', 'variants'),
+    devAsked: (n: number) => ` (the dev asked for ${n})`,
+    round: (n: number) => `Round ${n}`,
+    chosenSuffix: ' (chosen)',
+    variantsHeading: '### Variants',
+    compactRounds: (rounds: number, last: string) => `**Variants:** ${plural(rounds, 'round', 'rounds')} · last: ${last}`,
+    chosenSummary: (letter: string, label: string) => `chosen ${letter} "${label}"`,
+    htmlTruncated: (limit: string) => `**HTML** (truncated at ${limit} characters):`,
+    importedFrom: 'Imported from',
+    selector: 'Selector',
+    note: '**Note:**',
+    css: '**Relevant CSS:**',
+    portrait: 'portrait',
+    landscape: 'landscape',
+    title: (origin: string) => `# PxA feedback — ${origin}`,
+    generatedAt: 'Generated at',
+    annotations: 'Annotations',
+    forClaude:
+      '- **For Claude Code:** each section below is a visual fix. Use the component/file and the selector to find the code, the screen (category + width) to know which breakpoint to fix, and the screenshot to check. Resolve all of them.',
+    compactTitle: (origin: string, n: number) => `# PxA · ${origin} · ${plural(n, 'visual fix', 'visual fixes')}`,
+    variantsRequested: (n: number) => `${n} variants requested`,
+    followUpAsked: 'Follow-up requested',
+  },
+  {
+    component: 'Componente',
+    file: 'Arquivo',
+    print: 'Print',
+    printUnavailable: 'indisponível',
+    printTooBig: 'não enviado (grande demais)',
+    printPartial: ' (print parcial)',
+    printAttached: 'imagem anexada',
+    withDrawing: ' (com desenho)',
+    withDrawingOriginal: (file) => ` (com desenho; original em ${file})`,
+    consoleErrors: '**Erros no console:**',
+    resolved: (day, summary) => `**Resolvida** (${day}): ${summary}`,
+    outcomeChosen: (letter) => `escolhida: ${letter}`,
+    outcomeNone: 'ficou com o original',
+    outcomeRegenerate: 'pediu outras',
+    outcomeNoAnswer: 'sem resposta',
+    outcomeDismissed: 'dispensada',
+    outcomeReplaced: 'substituída por outra rodada',
+    followUpsTitle: '**Ajustes pedidos depois do envio** (o último é o pedido atual; a nota acima é o pedido original):',
+    followUpAfter: (after) => `Depois de "${after}": `,
+    requested: (n) => `- **Variantes pedidas:** ${n} (obrigatório: proponha ${n} variantes com propose_variants antes de mexer no código; não pergunte ao dev, ele escolhe no PxA)`,
+    variants: (n) => plural(n, 'variante', 'variantes'),
+    devAsked: (n) => ` (o dev pediu ${n})`,
+    round: (n) => `Rodada ${n}`,
+    chosenSuffix: ' (escolhida)',
+    variantsHeading: '### Variantes',
+    compactRounds: (rounds, last) => `**Variantes:** ${plural(rounds, 'rodada', 'rodadas')} · última: ${last}`,
+    chosenSummary: (letter, label) => `escolhida ${letter} "${label}"`,
+    htmlTruncated: (limit) => `**HTML** (truncado em ${limit} caracteres):`,
+    importedFrom: 'Importada de',
+    selector: 'Seletor',
+    note: '**Nota:**',
+    css: '**CSS relevante:**',
+    portrait: 'retrato',
+    landscape: 'paisagem',
+    title: (origin) => `# Feedback PxA — ${origin}`,
+    generatedAt: 'Gerado em',
+    annotations: 'Anotações',
+    forClaude:
+      '- **Para o Claude Code:** cada seção abaixo é um ajuste visual. Use o componente/arquivo e o seletor para localizar o código, a tela (categoria + largura) para saber em qual breakpoint corrigir e o print para conferir. Resolva todos.',
+    compactTitle: (origin, n) => `# PxA · ${origin} · ${plural(n, 'ajuste visual', 'ajustes visuais')}`,
+    variantsRequested: (n) => `${n} variantes pedidas`,
+    followUpAsked: 'Ajuste pedido',
+  },
+)
+
+const orientationText = (o: Orientation): string => m(o === 'paisagem' ? 'landscape' : 'portrait')
 
 export interface MarkdownMeta {
   origin: string
   generatedAt: Date
 }
 
+/** Data e hora curtas: `02/12/2026 10:00` em português, `2026-12-02 10:00` em inglês (sem ambiguidade de dia/mês). */
 export function formatDateTime(d: Date): string {
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return `${formatDay(d)} ${time}`
 }
 
 function longestRun(text: string, ch: string): number {
@@ -43,8 +140,8 @@ function componentLines(a: Annotation): string[] {
   const c = a.component
   const fw = c.framework === 'react' ? 'React' : 'Vue'
   const chain = [c.name, ...c.chain].map(inlineCode).join(' ← ')
-  const lines = [`- **Componente:** ${chain} (${fw})`]
-  if (c.file) lines.push(`- **Arquivo:** ${inlineCode(c.line ? `${c.file}:${c.line}` : c.file)}`)
+  const lines = [`- **${m('component')}:** ${chain} (${fw})`]
+  if (c.file) lines.push(`- **${m('file')}:** ${inlineCode(c.line ? `${c.file}:${c.line}` : c.file)}`)
   return lines
 }
 
@@ -58,12 +155,13 @@ export interface SectionOptions {
 }
 
 function printLine(a: Annotation, mode: PrintMode): string {
-  if (!a.shot) return '- **Print:** indisponível'
-  if (mode === 'too-big') return '- **Print:** não enviado (grande demais)'
-  const partial = a.shotPartial ? ' (print parcial)' : ''
-  if (mode === 'attached') return `- **Print:** imagem anexada${partial}${a.drawing ? ' (com desenho)' : ''}`
-  const drawn = a.drawing ? ` (com desenho; original em ${inlineCode(originalShotName(a.number))})` : ''
-  return `- **Print:** ![#${a.number}](${shotName(a.number)})${partial}${drawn}`
+  const label = `- **${m('print')}:**`
+  if (!a.shot) return `${label} ${m('printUnavailable')}`
+  if (mode === 'too-big') return `${label} ${m('printTooBig')}`
+  const partial = a.shotPartial ? m('printPartial') : ''
+  if (mode === 'attached') return `${label} ${m('printAttached')}${partial}${a.drawing ? m('withDrawing') : ''}`
+  const drawn = a.drawing ? m('withDrawingOriginal')(inlineCode(originalShotName(a.number))) : ''
+  return `${label} ![#${a.number}](${shotName(a.number)})${partial}${drawn}`
 }
 
 function errorLine(e: PageError): string {
@@ -75,7 +173,7 @@ function errorLine(e: PageError): string {
 /** Seção de erros de console/rede do momento da Anotação (ERRO-05); some sem erros. */
 function errorLines(a: Annotation): string[] {
   if (!a.errors?.length) return []
-  return ['**Erros no console:**', '', fenced(a.errors.map(errorLine).join('\n'), 'text'), '']
+  return [m('consoleErrors'), '', fenced(a.errors.map(errorLine).join('\n'), 'text'), '']
 }
 
 
@@ -83,18 +181,18 @@ function errorLines(a: Annotation): string[] {
 function resolvedLine(a: Annotation, blank = false): string[] {
   if (!a.resolution) return []
   const day = a.resolution.at.slice(0, 10)
-  return [`**Resolvida** (${day}): ${a.resolution.summary}`, ...(blank ? [''] : [])]
+  return [m('resolved')(day, a.resolution.summary), ...(blank ? [''] : [])]
 }
 
-/** Desfecho de uma Rodada em PT-BR (feedback.md, Painel). */
+/** Desfecho de uma Rodada no idioma da interface (feedback.md, Painel). */
 export function outcomeText(o: RoundOutcome): string {
   switch (o.kind) {
-    case 'escolhida': return `escolhida: ${variantLetter(o.index)}`
-    case 'nenhuma': return 'ficou com o original'
-    case 'regerar': return 'pediu outras'
-    case 'sem resposta': return 'sem resposta'
-    case 'dispensado': return 'dispensada'
-    case 'substituído': return 'substituída por outra rodada'
+    case 'escolhida': return m('outcomeChosen')(variantLetter(o.index))
+    case 'nenhuma': return m('outcomeNone')
+    case 'regerar': return m('outcomeRegenerate')
+    case 'sem resposta': return m('outcomeNoAnswer')
+    case 'dispensado': return m('outcomeDismissed')
+    case 'substituído': return m('outcomeReplaced')
   }
 }
 
@@ -102,9 +200,9 @@ export function outcomeText(o: RoundOutcome): string {
 function followUpLines(a: Annotation): string[] {
   if (!a.followUps?.length) return []
   return [
-    '**Ajustes pedidos depois do envio** (o último é o pedido atual; a nota acima é o pedido original):',
+    m('followUpsTitle'),
     '',
-    ...a.followUps.map((f, i) => `${i + 1}. ${f.after ? `Depois de "${f.after}": ` : ''}${f.note.split('\n').join('\n   ')}`),
+    ...a.followUps.map((f, i) => `${i + 1}. ${f.after ? m('followUpAfter')(f.after) : ''}${f.note.split('\n').join('\n   ')}`),
     '',
   ]
 }
@@ -112,16 +210,16 @@ function followUpLines(a: Annotation): string[] {
 /** Linha "Variantes pedidas" (QTDE-03): só quando o dev pediu mais de 1; GERA-04: diz que é obrigatório, sem perguntar. */
 function requestedLine(a: Annotation): string[] {
   const n = a.variantCount ?? 1
-  return n > 1 ? [`- **Variantes pedidas:** ${n} (obrigatório: proponha ${n} variantes com propose_variants antes de mexer no código; não pergunte ao dev, ele escolhe no PxA)`] : []
+  return n > 1 ? [m('requested')(n)] : []
 }
 
 function roundLines(r: VariantRound, n: number): string[] {
-  const count = plural(r.variants.length, 'variante', 'variantes')
-  const asked = r.requested !== r.variants.length ? ` (o dev pediu ${r.requested})` : ''
+  const count = m('variants')(r.variants.length)
+  const asked = r.requested !== r.variants.length ? m('devAsked')(r.requested) : ''
   const chosen = r.outcome.kind === 'escolhida' ? r.outcome.index : -1
-  const lines = [`**Rodada ${n}** · ${formatDateTime(new Date(r.at))} · ${count}${asked} · ${outcomeText(r.outcome)}`, '']
+  const lines = [`**${m('round')(n)}** · ${formatDateTime(new Date(r.at))} · ${count}${asked} · ${outcomeText(r.outcome)}`, '']
   r.variants.forEach((v, i) => {
-    lines.push(`**${variantLetter(i)} — ${v.label}${i === chosen ? ' (escolhida)' : ''}:** ${v.why}`, '', fenced(v.css, 'css'), '')
+    lines.push(`**${variantLetter(i)} — ${v.label}${i === chosen ? m('chosenSuffix') : ''}:** ${v.why}`, '', fenced(v.css, 'css'), '')
   })
   return lines
 }
@@ -129,20 +227,20 @@ function roundLines(r: VariantRound, n: number): string[] {
 /** Seção "Variantes" (HIST-03/05): rodadas com o CSS de cada variante, e a escolhida. */
 function variantLines(a: Annotation): string[] {
   if (!a.variantRounds?.length) return []
-  return ['### Variantes', '', ...a.variantRounds.flatMap((r, i) => roundLines(r, i + 1))]
+  return [m('variantsHeading'), '', ...a.variantRounds.flatMap((r, i) => roundLines(r, i + 1))]
 }
 
 /** Resumo de uma linha das rodadas para o "Copiar markdown". */
 function compactRoundsLine(rounds: readonly VariantRound[] | undefined): string[] {
   const last = rounds?.at(-1)
   if (!rounds || !last) return []
-  return [`**Variantes:** ${plural(rounds.length, 'rodada', 'rodadas')} · última: ${roundSummary(last)}`]
+  return [m('compactRounds')(rounds.length, roundSummary(last))]
 }
 
 /** Desfecho curto de uma Rodada, com o rótulo da escolhida: `escolhida B "Azul"` (HIST-02). */
 export function roundSummary(r: VariantRound): string {
   const o = r.outcome
-  return o.kind === 'escolhida' ? `escolhida ${variantLetter(o.index)} "${r.variants[o.index]?.label ?? ''}"` : outcomeText(o)
+  return o.kind === 'escolhida' ? m('chosenSummary')(variantLetter(o.index), r.variants[o.index]?.label ?? '') : outcomeText(o)
 }
 
 /** Bloco de uma anotação no feedback.md; também é o texto do `get_annotation` (LER-02). */
@@ -150,26 +248,26 @@ export function section(a: Annotation, opts: SectionOptions = {}): string {
   const v = a.viewport
   const css = compactCss(a.css).map(([p, val]) => `${p}: ${val};`).join('\n')
   const htmlTitle = a.outerHtmlTruncated
-    ? `**HTML** (truncado em ${OUTER_HTML_LIMIT.toLocaleString('pt-BR')} caracteres):`
+    ? m('htmlTruncated')(formatNumber(OUTER_HTML_LIMIT))
     : '**HTML:**'
   return [
     `## #${a.number} · ${CATEGORY_ICON[v.category]} ${v.category} · ${v.width}px (${inlineCode(v.breakpoint)}) · ${inlineCode(a.path)}`,
     '',
     ...resolvedLine(a, true),
-    ...(a.importedFrom ? [`- **Importada de:** ${inlineCode(hostOf(a.importedFrom.origin))} (#${a.importedFrom.number})`] : []),
+    ...(a.importedFrom ? [`- **${m('importedFrom')}:** ${inlineCode(hostOf(a.importedFrom.origin))} (#${a.importedFrom.number})`] : []),
     ...componentLines(a),
-    `- **Seletor:** ${inlineCode(a.selector)}`,
-    `- **Viewport:** ${v.width}×${v.height} · DPR ${v.dpr} · ${v.orientation}`,
+    `- **${m('selector')}:** ${inlineCode(a.selector)}`,
+    `- **Viewport:** ${v.width}×${v.height} · DPR ${v.dpr} · ${orientationText(v.orientation)}`,
     printLine(a, opts.print ?? 'file'),
     ...requestedLine(a),
     '',
-    '**Nota:**',
+    m('note'),
     '',
     fenced(a.note, 'text'),
     '',
     ...followUpLines(a),
     ...errorLines(a),
-    '**CSS relevante:**',
+    m('css'),
     '',
     fenced(css, 'css'),
     '',
@@ -185,11 +283,11 @@ export function section(a: Annotation, opts: SectionOptions = {}): string {
 /** feedback.md completo do export .zip (EXPO-02). */
 export function renderMarkdown(annotations: readonly Annotation[], meta: MarkdownMeta): string {
   const header = [
-    `# Feedback PxA — ${meta.origin}`,
+    m('title')(meta.origin),
     '',
-    `- **Gerado em:** ${formatDateTime(meta.generatedAt)}`,
-    `- **Anotações:** ${annotations.length}`,
-    '- **Para o Claude Code:** cada seção abaixo é um ajuste visual. Use o componente/arquivo e o seletor para localizar o código, a tela (categoria + largura) para saber em qual breakpoint corrigir e o print para conferir. Resolva todos.',
+    `- **${m('generatedAt')}:** ${formatDateTime(meta.generatedAt)}`,
+    `- **${m('annotations')}:** ${annotations.length}`,
+    m('forClaude'),
     '',
     '---',
     '',
@@ -203,8 +301,7 @@ export function renderMarkdown(annotations: readonly Annotation[], meta: Markdow
  * problema (nota, tela, rota, componente/arquivo e seletor). CSS, HTML e prints ficam no .zip.
  */
 export function renderCompactMarkdown(annotations: readonly Annotation[], meta: Pick<MarkdownMeta, 'origin'>): string {
-  const n = annotations.length
-  const lines = [`# PxA · ${meta.origin} · ${n} ${n === 1 ? 'ajuste visual' : 'ajustes visuais'}`, '']
+  const lines = [m('compactTitle')(meta.origin, annotations.length), '']
   for (const a of annotations) {
     const v = a.viewport
     const where = [`${CATEGORY_ICON[v.category]} ${v.width}px ${inlineCode(v.breakpoint)}`, inlineCode(a.path)]
@@ -214,10 +311,10 @@ export function renderCompactMarkdown(annotations: readonly Annotation[], meta: 
     }
     where.push(inlineCode(a.selector))
     if (a.errors?.length) where.push(errorCountLabel(a.errors.length))
-    if (wantsVariants(a)) where.push(`${a.variantCount} variantes pedidas`)
+    if (wantsVariants(a)) where.push(m('variantsRequested')(a.variantCount ?? 1))
     lines.push(`- **#${a.number}** ${a.note.split('\n').join('\n  ')}`, `  ${where.join(' · ')}`)
     const last = a.followUps?.at(-1)
-    if (last) lines.push(`  Ajuste pedido: ${last.note.split('\n').join('\n  ')}`) // AJUS-02
+    if (last) lines.push(`  ${m('followUpAsked')}: ${last.note.split('\n').join('\n  ')}`) // AJUS-02
     for (const l of [...resolvedLine(a), ...compactRoundsLine(a.variantRounds)]) lines.push(`  ${l.split('\n').join('\n  ')}`)
   }
   return lines.join('\n') + '\n'
