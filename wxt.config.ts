@@ -6,7 +6,7 @@ export default defineConfig({
   manifest: ({ browser, mode }) => ({
     name: 'PixelAnnotator',
     short_name: 'PxA',
-    description: 'Anote elementos da página e exporte feedback para o Claude Code.',
+    description: 'Annotate page elements and send the feedback to Claude Code.',
     // storage: só para o Perfil da Diversão (Q-01, aprovada pelo dev em 2026-11-14). Anotações continuam só na sessão.
     permissions: ['activeTab', 'alarms', 'scripting', 'storage'],
     // Só o build de E2E ganha host permission (Playwright não clica no ícone, então não há activeTab).
